@@ -265,7 +265,7 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
             UiEventData::PointerUp(event) => {
                 hover_node_id = self.handle_pointer_move(event, timestamp);
                 let mut doc = self.doc.inner_mut();
-                doc.unactive_node();
+                doc.unactive_node_later();
                 capture_end_event = Some(event.clone());
 
                 if event.is_primary && event.is_finger() {
