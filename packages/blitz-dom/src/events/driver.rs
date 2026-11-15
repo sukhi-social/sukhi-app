@@ -254,7 +254,7 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
             UiEventData::PointerDown(event) => {
                 hover_node_id = self.handle_pointer_move(event, timestamp);
                 let mut doc = self.doc.inner_mut();
-                doc.active_node();
+                doc.active_node_later();
                 doc.set_mousedown_node_id(hover_node_id);
                 if let Some(target) = hover_node_id
                     && doc.focus_node_id == Some(target)
