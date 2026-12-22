@@ -403,6 +403,8 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
         asked = origin; looking = false
     }
     val c = SukhiTheme.colors
+    // drawn on its own, outside any Surface: the text colour has to be said, or it stays black in the dark
+    CompositionLocalProvider(LocalContentColor provides Ink) {
     Column(Modifier.fillMaxSize().background(Paper).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.s5, vertical = Space.s4)) {
         if (onCancel != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onCancel) { Text("やめる", color = Muted) }
@@ -413,7 +415,7 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
         Text(if (onCancel != null) "アカウントを足す" else "sukhi へようこそ", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
             modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(Space.s2))
-        Text("サーバーをえらんで、ブラウザでログインします。", color = Muted)
+        Text("サーバーをえらんで、ログインします。", color = Muted)
 
         Spacer(Modifier.height(Space.s6))
         Text("サーバー", style = MaterialTheme.typography.labelLarge, color = Muted)
@@ -458,6 +460,7 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
             Text("${i.domain} でアカウントをつくる", color = Accent)
         }
         vm.loginError?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.s4)) }
+    }
     }
 }
 
@@ -514,8 +517,12 @@ private fun ServerCard(i: ServerInfo) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(Sheet).border(1.dp, Line, RoundedCornerShape(Radius.card)).padding(Space.s4)
         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            i.thumbnail?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft)) }
-                ?: StarMark(48.dp, FillSoft, Muted)
+            // a picture that is missing or doesn't load leaves the star, not an empty square
+            var broken by remember(i.thumbnail) { mutableStateOf(false) }
+            val thumb = i.thumbnail?.takeIf { it.isNotBlank() && !broken }
+            if (thumb != null) AsyncImage(thumb, null, contentScale = ContentScale.Crop, onError = { broken = true },
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft))
+            else StarMark(48.dp, FillSoft, Muted)
             Spacer(Modifier.width(Space.s3))
             Column(Modifier.weight(1f)) {
                 Text(i.title.ifBlank { i.domain }, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
