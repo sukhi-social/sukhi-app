@@ -115,7 +115,24 @@ data class Status(
     val tags: List<Tag> = emptyList(),
     val poll: Poll? = null,
     val edited_at: String? = null,
+    /** Sukhi extension (Pleroma's shape): emoji reactions other than the ⭐ favourite. */
+    val reactions: List<Reaction> = emptyList(),
 )
+
+/** One emoji reaction on a post: a Unicode glyph, or a custom one (":blobcat@host:") with its image. */
+@Serializable
+data class Reaction(
+    val name: String,
+    val count: Int = 0,
+    val me: Boolean = false,
+    val url: String? = null,
+    val static_url: String? = null,
+) {
+    val custom: Boolean get() = name.length > 2 && name.startsWith(':') && name.endsWith(':')
+    /** The shortcode without colons or host, for reading aloud ("blobcat"). */
+    val label: String get() = if (custom) name.trim(':').substringBefore('@') else name
+    val image: String? get() = (url ?: static_url)?.takeIf { it.isNotBlank() }
+}
 
 @Serializable
 data class Notification(

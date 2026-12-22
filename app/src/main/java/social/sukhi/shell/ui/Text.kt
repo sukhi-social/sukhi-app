@@ -157,7 +157,7 @@ object EmojiCache {
 }
 
 @Composable
-private fun EmojiImage(url: String, code: String) {
+fun EmojiImage(url: String, code: String) {
     val ctx = LocalContext.current
     var bmp by remember(url) { mutableStateOf(EmojiCache.peek(url)) }
     LaunchedEffect(url) { if (bmp == null) bmp = EmojiCache.load(ctx, url) }

@@ -31,14 +31,18 @@ class Feed<T>(private val scope: CoroutineScope, private val idOf: (T) -> String
     fun refresh() = run(reset = true)
     fun more() { if (!ended && !loading && items.isNotEmpty()) run(reset = false) }
     fun ensure() { if (!loaded && !loading) refresh() }
-    fun clear() { items.clear(); loaded = false; ended = false; cursor = null }
+    /** Empty the list, and drop a page still on its way (it was for the account we left). */
+    fun clear() { gen++; items.clear(); loaded = false; ended = false; cursor = null; loading = false; error = null }
+    private var gen = 0
 
     private fun run(reset: Boolean) {
         if (loading) return
         loading = true; error = null
+        val g = ++gen
         scope.launch {
             try {
                 val page = fetch(if (reset) null else cursor)
+                if (g != gen) return@launch
                 if (reset) { items.clear(); ended = false }
                 // A server that ignores max_id sends the same page again: only take what is new,
                 // and stop when nothing is.
@@ -51,8 +55,8 @@ class Feed<T>(private val scope: CoroutineScope, private val idOf: (T) -> String
                 loaded = true
                 if (reset) onRefreshed?.invoke()
             } catch (e: Exception) {
-                error = e.message ?: e.javaClass.simpleName
-            } finally { loading = false }
+                if (g == gen) error = e.message ?: e.javaClass.simpleName
+            } finally { if (g == gen) loading = false }
         }
     }
 
@@ -85,6 +89,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     var loginError by mutableStateOf<String?>(null)
     var limits by mutableStateOf(Limits()); private set
     var toast by mutableStateOf<String?>(null)
+    /** Every account signed in on this device; [me] is the one in use. */
+    var accounts by mutableStateOf(store.accounts); private set
 
     fun <T> feed(idOf: (T) -> String, fetch: suspend (String?) -> Page<T>) =
         Feed(viewModelScope, idOf, fetch).also { f -> f.onFresh = { batch -> prefetch(batch) } }
@@ -101,6 +107,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             acct(s.account); s.emojis.forEach { emoji += it.url }; s.poll?.emojis?.forEach { emoji += it.url }
             s.media_attachments.take(4).forEach { m -> if (m.type != "audio") (m.preview_url ?: m.url).takeIf { it.isNotBlank() }?.let { images += it } }
             s.card?.image?.let { images += it }
+            s.reactions.forEach { r -> r.image?.let { emoji += it } }
             status(s.reblog)
         }
         batch.forEach { x ->
@@ -147,7 +154,12 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun onLoggedIn() {
         loggedIn = true
-        viewModelScope.launch { runCatching { me = api.me() }.onFailure { if ((it as? ApiException)?.code == 401) logout() } }
+        val asked = store.token // a switch while this is on its way must not file the answer under the next token
+        viewModelScope.launch {
+            runCatching { api.me() }
+                .onSuccess { a -> if (store.token == asked) { me = a; store.keep(a); accounts = store.accounts; seenNotif = store.seenNotif } }
+                .onFailure { if ((it as? ApiException)?.code == 401 && store.token == asked) logout() }
+        }
         viewModelScope.launch { limits = api.limits() }
         home.refresh(); notifications.refresh(); rooms.refresh()
         Poller.schedule(app, notifyEnabled)
@@ -175,15 +187,32 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         if (state != store.pendingState) { loginError = "state が合いません"; return }
         store.pendingState = null
         viewModelScope.launch {
-            try { api.exchange(code); onLoggedIn() } catch (e: Exception) { loginError = e.message }
+            // Adding an account while signed in: the token in use only changes once the new one is in hand.
+            try { api.exchange(code); store.beginNew(); reset(); onLoggedIn() }
+            catch (e: Exception) { if (loggedIn) toast = "ログインできませんでした" else loginError = e.message }
         }
     }
 
+    /** Move to another account signed in on this device. */
+    fun switchTo(a: SavedAccount) {
+        if (a.id == store.activeId) return
+        store.use(a); reset(); onLoggedIn()
+    }
+
+    /** Sign the account in use out; if another is signed in, carry on as that one. */
     fun logout() {
-        Poller.schedule(app, false)
-        store.logout(); loggedIn = false; me = null; seenNotif = null
+        val next = store.forget()
+        accounts = store.accounts
+        reset()
+        if (next != null) { store.use(next); onLoggedIn() }
+        else { Poller.schedule(app, false); loggedIn = false }
+    }
+
+    /** Forget everything shown for the account that was in use. */
+    private fun reset() {
+        me = null; seenNotif = store.seenNotif
         listOf(home, local, federated, notifications, rooms).forEach { it.clear() }
-        stack.clear(); patches.clear(); composing = null
+        stack.clear(); patches.clear(); deleted.clear(); composing = null
     }
 
     /**

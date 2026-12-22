@@ -134,7 +134,9 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
     LaunchedEffect(tab, start.id) { feeds[tab].ensure() }
     val onLink = remember(account) { { url: String -> openUrl(url) } }
     Column(Modifier.fillMaxSize()) {
-        TopBar("@${account.acct}", vm::pop)
+        TopBar("@${account.acct}", vm::pop) {
+            if (mine) IconButton({ vm.push(Screen.Settings) }) { Icon(Icons.Outlined.Settings, "設定", tint = Muted) }
+        }
         FeedList(feeds[tab], Modifier.weight(1f), empty = "投稿はありません", header = {
             item {
                 Column {
@@ -251,7 +253,8 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
             DropdownMenu(vMenu, { vMenu = false }) { names.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { vm.chooseVisibility(k); vMenu = false }) } }
         }
         ChoiceRow(null, "アカウントの設定をブラウザで開く", null, { openUrl("$ORIGIN/settings/profile") })
-        ChoiceRow(null, "ログアウト", null, { vm.logout() }, titleColor = Danger)
+        ChoiceRow(null, if (vm.accounts.size > 1) "このアカウントからログアウト" else "ログアウト",
+            if (vm.accounts.size > 1) "ほかのアカウントに切り替わります" else null, { vm.logout() }, titleColor = Danger)
         val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
         Text("sukhi $v", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(Space.s4))
     }
@@ -262,7 +265,8 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
 fun ViewerScreen(vm: AppViewModel, v: Screen.Viewer) {
     val pager = rememberPagerState(v.index.coerceIn(0, (v.media.size - 1).coerceAtLeast(0))) { v.media.size }
     var zoomed by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // Lies over the screen below, so it takes every touch that its own parts don't use.
+    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }) {
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
             val m = v.media[page]
             when (m.type) {

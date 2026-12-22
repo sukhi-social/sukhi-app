@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -141,6 +143,30 @@ fun ChoiceRow(icon: ImageVector?, title: String, sub: String?, onClick: () -> Un
         trailing?.invoke()
     }
     Hairline(Modifier.padding(horizontal = Space.s4))
+}
+
+/**
+ * One emoji reaction under a post, as the web's .reaction-chip: a small pill on a soft wash, the
+ * one you added on a darker wash with a firmer edge. Read aloud as "blobcat 3".
+ */
+@Composable
+fun ReactionChip(count: Int, me: Boolean, label: String, emoji: @Composable () -> Unit) {
+    val c = SukhiTheme.colors
+    Row(
+        Modifier.clearAndSetSemantics { contentDescription = "$label $count" + if (me) "、自分も" else "" }
+            .height(28.dp).clip(Radius.pill)
+            .background(if (me) c.fillActive else c.fillSoft)
+            .border(1.dp, if (me) c.fillActiveEdge else Color.Transparent, Radius.pill)
+            .padding(horizontal = Space.s2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.heightIn(min = 20.dp), contentAlignment = Alignment.Center) { emoji() }
+        if (count > 0) {
+            Spacer(Modifier.width(Space.s1))
+            Text("$count", color = if (me) c.text else c.textMuted, style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (me) FontWeight.Bold else FontWeight.Normal)
+        }
+    }
 }
 
 class NavItem(val label: String, val icon: ImageVector, val count: Int = 0)

@@ -98,6 +98,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                         }
                     }
                 }
+                Reactions(s.reactions)
                 // the bookmark goes to the far end, as on the web: it is for you, not a reply to them.
                 Row(Modifier.fillMaxWidth().offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
                     ActChip(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
@@ -110,6 +111,25 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
         }
     }
     Hairline()
+}
+
+/** Emoji reactions (custom ones drawn from their image), in the server's order: most first. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Reactions(list: List<Reaction>) {
+    if (list.isEmpty()) return
+    FlowRow(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s1), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+        list.forEach { r ->
+            ReactionChip(r.count, r.me, r.label) {
+                val img = r.image
+                when {
+                    r.custom && img != null -> Box(Modifier.size(20.dp)) { EmojiImage(img, r.label) }
+                    r.custom -> Text(r.name, style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 1)
+                    else -> Text(r.name, fontSize = 16.sp, lineHeight = 20.sp, letterSpacing = 0.sp)
+                }
+            }
+        }
+    }
 }
 
 private fun visibilityIcon(v: String) = when (v) {

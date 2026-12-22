@@ -21,6 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +47,10 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
     if (!vm.loggedIn) { Login(vm, openUrl); return }
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
     val top = vm.stack.lastOrNull()
+    // The image viewer lies over the screen it was opened from. Swapping that screen out for it (as
+    // the other pushes do) threw its list away, so closing a picture sent the feed back to the top.
+    val viewer = top as? Screen.Viewer
+    val base = vm.stack.lastOrNull { it !is Screen.Viewer }
     val snack = remember { SnackbarHostState() }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -53,32 +60,33 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
     val life = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(life) { life.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.resumed() } }
     LaunchedEffect(vm.toast) { vm.toast?.let { snack.showSnackbar(it); vm.toast = null } }
-    LaunchedEffect(tab, vm.notifications.items.firstOrNull()?.id) { if (tab == Tab.Notifications && top == null) vm.markNotificationsSeen() }
+    LaunchedEffect(tab, vm.notifications.items.firstOrNull()?.id) { if (tab == Tab.Notifications && base == null) vm.markNotificationsSeen() }
 
     BackHandler(enabled = top != null) { vm.pop() }
     BackHandler(enabled = top == null && tab != Tab.Today) { tab = Tab.Today }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Paper,
         contentWindowInsets = WindowInsets(0, 0, 0, 0), // each screen pads its own status bar; Scaffold adding it too doubled the top gap
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (top !is Screen.Viewer) SukhiNavBar(
+            SukhiNavBar(
                 items = Tab.entries.map { t -> NavItem(t.label, t.icon, if (t == Tab.Notifications && tab != t) vm.unread else 0) },
-                selected = if (top == null) tab.ordinal else null,
+                selected = if (base == null) tab.ordinal else null,
                 onSelect = { i -> vm.stack.clear(); tab = Tab.entries[i] },
             )
         },
         floatingActionButton = {
-            if (top == null && tab == Tab.Home) ExtendedFloatingActionButton(
+            if (base == null && tab == Tab.Home) ExtendedFloatingActionButton(
                 onClick = { vm.compose() }, shape = Radius.pill, containerColor = Accent, contentColor = SukhiTheme.colors.onAccent,
                 elevation = FloatingActionButtonDefaults.elevation(2.dp, 2.dp, 2.dp, 2.dp),
                 icon = { Icon(Icons.Outlined.Edit, null) }, text = { Text("書く", style = MaterialTheme.typography.labelLarge) },
             )
         },
     ) { pad ->
-        Box(Modifier.padding(if (top is Screen.Viewer) PaddingValues() else pad).fillMaxSize()) {
-            when (top) {
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (val top = base) {
                 is Screen.Thread -> ThreadScreen(vm, top.status, openUrl)
                 is Screen.Profile -> ProfileScreen(vm, top.account, openUrl)
                 is Screen.Tag -> { val f = remember(top.name) { vm.feed<Status>({ it.id }) { c -> vm.api.tagTimeline(top.name, c) } }; StatusFeedScreen(vm, "#${top.name}", f, openUrl) }
@@ -86,15 +94,17 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
                 Screen.Bookmarks -> { val f = remember { vm.feed<Status>({ it.id }) { c -> vm.api.bookmarks(c) } }; StatusFeedScreen(vm, "ブックマーク", f, openUrl, "ブックマークはまだありません") }
                 Screen.Favourites -> { val f = remember { vm.feed<Status>({ it.id }) { c -> vm.api.favourites(c) } }; StatusFeedScreen(vm, "お気に入り", f, openUrl, "お気に入りはまだありません") }
                 Screen.Settings -> SettingsScreen(vm, openUrl, askNotify)
-                is Screen.Viewer -> ViewerScreen(vm, top)
+                is Screen.Viewer -> {}
                 null -> when (tab) {
-                    Tab.Today -> TodayScreen(vm, go = { tab = it })
+                    Tab.Today -> TodayScreen(vm, openUrl, go = { tab = it })
                     Tab.Home -> HomeScreen(vm, openUrl)
                     Tab.Rooms -> { LaunchedEffect(Unit) { vm.rooms.refresh() }; Column { TopBar("ふたりの部屋", null); FeedList(vm.rooms, Modifier.weight(1f), empty = "まだ部屋はありません") { c -> RoomRow(c, vm) { c.last_status?.let(vm::openThread) } } } }
                     Tab.Notifications -> NotificationsScreen(vm)
                 }
             }
         }
+    }
+    viewer?.let { ViewerScreen(vm, it) }
     }
     vm.composing?.let { Composer(vm, it) { vm.composing = null } }
 }
@@ -137,13 +147,21 @@ private fun NotificationsScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun TodayScreen(vm: AppViewModel, go: (Tab) -> Unit) {
+private fun TodayScreen(vm: AppViewModel, openUrl: (String) -> Unit, go: (Tab) -> Unit) {
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greet = when (hour) { in 0..4 -> "夜おそくまで、おつかれさまです"; in 5..10 -> "おはようございます"; in 11..17 -> "こんにちは"; else -> "こんばんは" }
     val unread = vm.unread
     // As web-next's きょう: a greeting, what came since last time, then where to go. No feed here.
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        TopBar("sukhi.social", null)
+        var switching by remember { mutableStateOf(false) }
+        TopBar("sukhi.social", null) {
+            IconButton({ switching = true }) { Icon(Icons.Outlined.SwitchAccount, "アカウントを切り替える", tint = Muted) }
+            val me = vm.me
+            IconButton({ me?.let(vm::openProfile) }, enabled = me != null, modifier = Modifier.semantics { contentDescription = "自分のプロフィール" }) {
+                if (me != null) Avatar(me.avatar, 30) else Icon(Icons.Outlined.AccountCircle, null, tint = Muted)
+            }
+        }
+        if (switching) AccountSwitcher(vm, openUrl) { switching = false }
         Column(Modifier.padding(horizontal = Space.s4, vertical = Space.s5)) {
             Text(greet, style = MaterialTheme.typography.headlineMedium)
             vm.me?.let { EmojiText(it.name, it.emojis, color = Muted, modifier = Modifier.padding(top = 2.dp)) }
@@ -160,8 +178,37 @@ private fun TodayScreen(vm: AppViewModel, go: (Tab) -> Unit) {
         ChoiceRow(Icons.Outlined.BookmarkBorder, "ブックマーク", "あとで読む", { vm.push(Screen.Bookmarks) })
         ChoiceRow(Icons.Outlined.StarBorder, "お気に入り", "星をつけた投稿", { vm.push(Screen.Favourites) })
         vm.me?.let { me -> ChoiceRow(Icons.Outlined.Person, "プロフィール", "@${me.acct}", { vm.openProfile(me) }) }
-        ChoiceRow(Icons.Outlined.Settings, "設定", "通知・公開範囲・ログアウト", { vm.push(Screen.Settings) })
         Spacer(Modifier.height(Space.s6))
+    }
+}
+
+/** The accounts signed in on this device: pick one to move to it, or add another through the browser. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AccountSwitcher(vm: AppViewModel, openUrl: (String) -> Unit, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val current = vm.me?.id
+    ModalBottomSheet(onDismissRequest = close, containerColor = Paper) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = Space.s4)) {
+            SectionHead("アカウント")
+            vm.accounts.forEach { a ->
+                val on = a.id == current
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(on, onClick = { close(); vm.switchTo(a) }).padding(horizontal = Space.s4, vertical = Space.s2),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(a.avatar, 40)
+                    Spacer(Modifier.width(Space.s3))
+                    Column(Modifier.weight(1f)) {
+                        EmojiText(a.name.ifBlank { a.acct }, a.emojis, fontWeight = FontWeight.Bold)
+                        Text("@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (on) Icon(Icons.Filled.Check, "いまのアカウント", tint = Accent)
+                }
+                Hairline(Modifier.padding(horizontal = Space.s4))
+            }
+            ChoiceRow(Icons.Outlined.PersonAdd, "アカウントを足す", "ブラウザで、ほかのアカウントに入ります", {
+                close(); scope.launch { vm.beginLogin()?.let(openUrl) }
+            })
+        }
     }
 }
 
