@@ -111,10 +111,24 @@ class PushReceiver : PushService() {
         val accounts = store.accounts
         val me = accounts.firstOrNull { it.key == instance } ?: return // signed out since
         val o = runCatching { Json.parseToJsonElement(message.content.decodeToString()).jsonObject }.getOrNull() ?: return
-        fun str(k: String) = o[k]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-        val id = str("notification_id") ?: return
-        val type = str("notification_type") ?: return
-        Push.show(applicationContext, me.key, id, type, str("from"), if (accounts.size > 1) me.handle else null, str("title"))
+        fun kotlinx.serialization.json.JsonObject.s(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+        val multi = if (accounts.size > 1) me.handle else null
+        if (me.kind == MISSKEY) {
+            // Misskey: {type: "notification", body: <the notification>}; other types (read marks and such) say nothing
+            if (o.s("type") != "notification") return
+            val b = o["body"] as? kotlinx.serialization.json.JsonObject ?: return
+            val id = b.s("id") ?: return
+            // the same calm rule as sukhi's: only replies and follow requests knock
+            val type = when (b.s("type")) { "mention", "reply", "quote" -> "mention"; "receiveFollowRequest" -> "follow_request"; else -> return }
+            val u = b["user"] as? kotlinx.serialization.json.JsonObject
+            val from = u?.s("username")?.let { n -> u.s("host")?.let { "$n@$it" } ?: n }
+            Push.show(applicationContext, me.key, id, type, from, multi)
+            store.markPushShown(me.key, id)
+            return
+        }
+        val id = o.s("notification_id") ?: return
+        val type = o.s("notification_type") ?: return
+        Push.show(applicationContext, me.key, id, type, o.s("from"), multi, o.s("title"))
         store.markPushShown(me.key, id)
     }
 
@@ -136,7 +150,7 @@ class PushSync(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         val t = store.pushEndpoint(id) ?: return Result.success()
         if (t.sent) return Result.success()
         return try {
-            Api(store, a.token, a.origin).pushSubscribe(t.url, t.p256dh, t.auth)
+            Api.of(store, a.token, a.origin, a.kind).pushSubscribe(t.url, t.p256dh, t.auth)
             // only if it is still the same endpoint: a newer one may have come meanwhile
             if (store.pushEndpoint(id)?.url == t.url) store.keepPushEndpoint(id, t.copy(sent = true))
             Result.success()

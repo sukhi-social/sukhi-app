@@ -22,7 +22,7 @@ class Poller(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val store = Store(applicationContext)
         if (store.token == null || !store.notifyEnabled) return Result.success()
-        val api = Api(store)
+        val api = Api.of(store)
         return try {
             val since = store.pushedNotif
             val list = api.notificationsSince(since)
@@ -59,7 +59,7 @@ class Poller(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
             return when (n.type) {
                 "favourite" -> "$who さんがお気に入りにしました"; "reblog" -> "$who さんがブーストしました"
                 "follow" -> "$who さんがフォローしました"; "follow_request" -> "$who さんがフォローをリクエストしました"
-                "mention" -> "$who さんから返信があります"; "poll" -> "投票が終わりました"; "update" -> "$who さんが投稿を編集しました"
+                "mention" -> "$who さんから返信があります"; "reaction" -> "$who さんが ${n.reaction ?: ""} でリアクションしました"; "poll" -> "投票が終わりました"; "update" -> "$who さんが投稿を編集しました"
                 "status" -> "$who さんが投稿しました"; else -> "$who さんから通知があります"
             }
         }

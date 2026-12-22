@@ -86,7 +86,8 @@ class Compose(val reply: Status? = null, val edit: Status? = null, val sharedTex
 
 class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
-    val api = Api(store)
+    /** The API of the account in use: Mastodon's, or Misskey's for a Misskey account. */
+    var api: Api = Api.of(store); private set
 
     var loggedIn by mutableStateOf(api.loggedIn); private set
     var me by mutableStateOf<Account?>(null); private set
@@ -99,7 +100,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Servers signed in to on this device before, to offer on the sign-in screen. */
     val knownServers: List<String> get() = (store.knownServers + store.accounts.map { it.origin } + ORIGIN).distinct()
     /** Ask [origin] about itself, for the sign-in screen. Null if it doesn't answer as a server. */
-    suspend fun lookServer(origin: String): ServerInfo? = runCatching { Api(store, origin = origin).serverInfo() }.getOrNull()
+    suspend fun lookServer(origin: String): ServerInfo? = detectServer(store, origin)
     var toast by mutableStateOf<String?>(null)
     /** Every account signed in on this device; [me] is the one in use. */
     var accounts by mutableStateOf(store.accounts); private set
@@ -263,6 +264,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun onLoggedIn() {
+        api = Api.of(store)
         loggedIn = true
         server = store.origin; addingAccount = false
         val asked = store.token // a switch while this is on its way must not file the answer under the next token
@@ -331,14 +333,28 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { api.saveMarker("home", id) } }
     }
 
-    /** Start the browser login on [origin]; returns the URL to open. */
-    suspend fun beginLogin(origin: String): String? = try {
+    /**
+     * Start the browser login on [origin]; returns the URL to open. Mastodon-API servers use OAuth;
+     * Misskey uses MiAuth, where the app names a session and the browser allows it.
+     */
+    suspend fun beginLogin(origin: String, kind: String = MASTODON): String? = try {
         val state = UUID.randomUUID().toString().replace("-", "")
         store.pendingState = state
         store.pendingOrigin = origin
         loginError = null
-        Api(store, origin = origin).authorizeUrl(state)
+        if (kind == MISSKEY) MisskeyApi(store, null, origin).miAuthUrl(state)
+        else Api(store, origin = origin).authorizeUrl(state)
     } catch (e: Exception) { loginError = "このサーバーに、アプリを登録できませんでした(${e.message})"; null }
+
+    /** MiAuth came back with its session: ask Misskey for the token. */
+    fun finishMiAuth(session: String) {
+        if (session != store.pendingState) { loginError = "セッションが合いません"; return }
+        store.pendingState = null
+        viewModelScope.launch {
+            try { MisskeyApi(store, null, store.pendingOrigin ?: return@launch).finishMiAuth(session); store.pendingOrigin = null; store.beginNew(); reset(); onLoggedIn() }
+            catch (e: Exception) { if (loggedIn && !addingAccount) toast = "ログインできませんでした" else loginError = "ログインできませんでした(${e.message})" }
+        }
+    }
 
     fun finishLogin(code: String, state: String?) {
         if (state != store.pendingState) { loginError = "state が合いません"; return }
@@ -400,6 +416,11 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         runCatching { api.account(id) }.onSuccess { openProfile(it) }.onFailure { toast = "開けませんでした" }
     }
     fun openTag(name: String) = push(Screen.Tag(name.removePrefix("#")))
+    /** Open "name@host" as a profile here; if this server can't find it, the page in the browser. */
+    fun openAcct(acct: String, url: String, openUrl: (String) -> Unit) = viewModelScope.launch {
+        val here = if (acct.substringAfter('@') == hostOf(server)) acct.substringBefore('@') else acct
+        runCatching { api.lookup(here) }.onSuccess { openProfile(it) }.onFailure { openUrl(url) }
+    }
 
     // status actions
     private fun updated(s: Status) { patches[s.id] = s }

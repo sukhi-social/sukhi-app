@@ -345,6 +345,8 @@ private fun NotificationRow(n: Notification, unread: Boolean, vm: AppViewModel) 
         "follow" -> Icons.Filled.PersonAdd to "があなたをフォローしました"
         "mention" -> Icons.Filled.ChatBubble to "があなたに返信しました"
         "follow_request" -> Icons.Filled.PersonAdd to "がフォローをリクエストしました"
+        "follow_request_accepted" -> Icons.Filled.PersonAdd to "がフォローのリクエストを受けました"
+        "reaction" -> Icons.Filled.AddReaction to "が ${n.reaction?.let { r -> if (r.startsWith(':')) r.trim(':').substringBefore('@') else r } ?: ""} でリアクションしました"
         "poll" -> Icons.Filled.Poll to "の投票が終わりました"
         "update" -> Icons.Filled.Edit to "が投稿を編集しました"
         "status" -> Icons.Filled.Notifications to "が投稿しました"
@@ -419,7 +421,7 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
             placeholder = { Text("sukhi.social") },
             supportingText = { Text("アドレスか、@name@server のどちらでも", color = Muted) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onGo = { info?.let { i -> busy = true; scope.launch { vm.beginLogin(i.origin)?.let(openUrl); busy = false } } }),
+            keyboardActions = KeyboardActions(onGo = { info?.let { i -> busy = true; scope.launch { vm.beginLogin(i.origin, i.kind)?.let(openUrl); busy = false } } }),
             shape = RoundedCornerShape(Radius.sm), colors = sukhiFieldColors(),
         )
         // the servers used before, and sukhi.social, a tap away
@@ -441,13 +443,13 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
 
         Spacer(Modifier.height(Space.s5))
         PrimaryButton(if (i != null) "${i.domain} でログイン" else "ログイン", enabled = i != null && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-            val o = i?.origin ?: return@PrimaryButton
+            val o = i ?: return@PrimaryButton
             busy = true
-            scope.launch { vm.beginLogin(o)?.let(openUrl); busy = false }
+            scope.launch { vm.beginLogin(o.origin, o.kind)?.let(openUrl); busy = false }
         })
         Spacer(Modifier.height(Space.s2))
         Text("ブラウザがひらきます。パスワードは、そのサーバーのページに入れます。このアプリには渡りません。", color = Muted, style = MaterialTheme.typography.bodySmall)
-        if (i != null && i.registrations) TextButton(onClick = { openUrl(i.origin + if (i.sukhi) "/join" else "/auth/sign_up") }, contentPadding = PaddingValues(0.dp)) {
+        if (i != null && i.registrations) TextButton(onClick = { openUrl(i.signUp) }, contentPadding = PaddingValues(0.dp)) {
             Text("${i.domain} でアカウントをつくる", color = Accent)
         }
         vm.loginError?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.s4)) }
@@ -472,7 +474,9 @@ private fun ServerCard(i: ServerInfo) {
         if (about.isNotBlank()) Text(about, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s2))
         i.activeMonth?.takeIf { it > 0 }?.let { Text("この30日で $it 人", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.s1)) }
         // not sukhi: say once what won't be there, so its absence later isn't a surprise
-        if (!i.sukhi) Text("sukhi のサーバーではないので、リアクションを付けるなど、sukhi だけの機能は出ません。", style = MaterialTheme.typography.bodySmall,
+        if (i.kind == MISSKEY) Text("Misskey 系のサーバーです。リアクションも MFM もそのまま使えます。投稿の編集と、ふたりの部屋はありません。", style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = Space.s2).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(Space.s2))
+        else if (!i.sukhi) Text("sukhi のサーバーではないので、リアクションを付けるなど、sukhi だけの機能は出ません。", style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = Space.s2).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(Space.s2))
     }
 }
