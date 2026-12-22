@@ -34,6 +34,8 @@ pub(crate) struct PanState {
     /// Whether vertical panning is permitted by the `touch-action` property.
     pub(crate) allow_y: bool,
     pub(crate) samples: VecDeque<PanSample>,
+    /// Total distance moved since the touch began (CSS px), to tell a scroll from a tap.
+    pub(crate) travelled: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +44,10 @@ pub(crate) struct PanSample {
     pub(crate) dx: f32,
     pub(crate) dy: f32,
 }
+
+/// A touch which moves further than this (CSS px, like Android's 8dp touch slop) is a scroll,
+/// not a press.
+const PAN_SLOP: f64 = 8.0;
 
 /// Only pointer movement within this long before a touch is released contributes to the
 /// velocity of the resulting fling.
@@ -118,7 +124,7 @@ impl PanState {
         (dx, dy)
     }
 
-    fn generate_fling(&self, time: Timestamp, scale: f64) -> Option<FlingState> {
+    fn generate_fling(&self, time: Timestamp) -> Option<FlingState> {
         // Generate "fling"
         if let Some(last_sample) = self.samples.back()
             && time >= last_sample.time
@@ -145,22 +151,23 @@ impl PanState {
                         (dx + sample.dx as f64, dy + sample.dy as f64)
                     });
 
-                // Only the dominant axis flings. Pixels per millisecond -> per second.
+                // Only the dominant axis flings. Pan deltas are CSS pixels (= Android dp), so
+                // these are dp per second and the curve runs at density 1.
                 let (vx, vy) = if pan_x.abs() > pan_y.abs() {
                     (pan_x / pan_time * 1000.0, 0.0)
                 } else {
                     (0.0, pan_y / pan_time * 1000.0)
                 };
                 let speed = vx.abs().max(vy.abs());
-                if speed < MIN_FLING_DP_PER_SEC * scale {
+                if speed < MIN_FLING_DP_PER_SEC {
                     return None;
                 }
-                let speed = speed.min(MAX_FLING_DP_PER_SEC * scale);
-                let (distance, duration_ms) = fling_curve(speed, scale);
+                let speed = speed.min(MAX_FLING_DP_PER_SEC);
+                let (distance, duration_ms) = fling_curve(speed, 1.0);
 
                 return Some(FlingState {
                     target: self.target,
-                    start_time: time,
+                    start_time: None,
                     total_x: distance * vx.signum() * f64::from(vx != 0.0),
                     total_y: distance * vy.signum() * f64::from(vy != 0.0),
                     duration_ms,
@@ -274,6 +281,7 @@ pub(crate) fn handle_pointermove(
                             allow_x,
                             allow_y,
                             samples: VecDeque::with_capacity(200),
+                            travelled: 0.0,
                         });
                     }
                 }
@@ -284,6 +292,14 @@ pub(crate) fn handle_pointermove(
     if let DragMode::Panning(state) = &mut doc.drag_mode {
         let target = state.target;
         let (dx, dy) = state.update(timestamp, event.screen_x(), event.screen_y());
+        state.travelled += dx.abs() + dy.abs();
+        let scrolling = state.travelled > PAN_SLOP;
+
+        // Once the touch has become a scroll it is no longer a press: drop the pressed look
+        // now rather than leaving it to a release tail that repaints during the fling.
+        if scrolling {
+            doc.unactive_node();
+        }
 
         let has_changed = doc.scroll_chain_by(Some(target), dx, dy, timestamp);
         return has_changed;
@@ -616,7 +632,7 @@ pub(crate) fn handle_pointerup(
 
     if let DragMode::Panning(state) = &drag_mode
         && !default_prevented
-        && let Some(fling) = state.generate_fling(timestamp, doc.viewport().scale_f64())
+        && let Some(fling) = state.generate_fling(timestamp)
     {
         doc.scroll_animation = ScrollAnimationState::Fling(fling);
         doc.shell_provider.request_redraw();

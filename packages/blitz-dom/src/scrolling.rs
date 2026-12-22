@@ -119,8 +119,10 @@ pub(crate) struct ScrollRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FlingState {
     pub(crate) target: NodeId,
-    /// The release time of the pan which started the fling.
-    pub(crate) start_time: Timestamp,
+    /// The frame time of the first resolve after release (`None` until then). Not the release
+    /// event's own time: that can be ahead of the frame clock, which would stall the fling for
+    /// a few frames and then make it catch up.
+    pub(crate) start_time: Option<Timestamp>,
     pub(crate) total_x: f64,
     pub(crate) total_y: f64,
     pub(crate) duration_ms: f64,
@@ -925,7 +927,8 @@ impl BaseDocument {
         let now = self.frame_time();
         match &mut self.scroll_animation {
             ScrollAnimationState::Fling(fling_state) => {
-                let elapsed_ms = (now - fling_state.start_time).as_secs_f64() * 1000.0;
+                let start_time = *fling_state.start_time.get_or_insert(now);
+                let elapsed_ms = (now - start_time).as_secs_f64() * 1000.0;
                 let progress = (elapsed_ms / fling_state.duration_ms).clamp(0.0, 1.0);
                 let eased = 1.0 - (1.0 - progress).powf(FLING_EXPONENT);
 
