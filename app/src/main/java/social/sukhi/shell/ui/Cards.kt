@@ -27,6 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import social.sukhi.shell.AppViewModel
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
 import social.sukhi.shell.data.*
 
 @Composable
@@ -60,21 +66,34 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
     val boosted = s0.reblog != null
     val s = vm.patched(s0.reblog ?: s0)
     val onLink = remember(s) { linkHandler(s, vm, openUrl) }
-    Column(Modifier.fillMaxWidth().clickable { vm.openThread(s) }.padding(start = Space.s4, end = Space.s3, top = Space.s3, bottom = Space.s1)) {
+    // For TalkBack, a post is one stop: it reads the whole post at once, and what you can do with
+    // it is in the actions menu (swipe up then right, or the three-finger tap), as Android suggests
+    // for list items. The parts that would only repeat it (name, body, counts, buttons) are cleared;
+    // pictures, a poll and a link card keep their own stops, since they hold more to do.
+    var menuOpen by remember(s.id) { mutableStateOf(false) }
+    var picking by remember(s.id) { mutableStateOf(false) }
+    var cwOpen by remember(s.id) { mutableStateOf(s.spoiler_text.isBlank()) }
+    val said = describe(s, vm, cwOpen, if (boosted) s0.account.name else null)
+    val acts = statusActions(s, vm, onLink, cwOpen, { cwOpen = it }, { picking = true }, { menuOpen = true })
+    Column(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "投稿をひらく") { vm.openThread(s) }
+            .semantics { contentDescription = said; customActions = acts }
+            .padding(start = Space.s4, end = Space.s3, top = Space.s3, bottom = Space.s1),
+    ) {
         if (boosted) {
-            Row(Modifier.padding(start = 52.dp, bottom = Space.s1), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 52.dp, bottom = Space.s1).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Repeat, null, tint = Muted, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(Space.s1))
                 EmojiText("${s0.account.name} がブースト", s0.account.emojis, color = Muted, fontSize = 12.sp)
             }
         }
         Row {
-            Avatar(s.account.avatar) { vm.openProfile(s.account) }
+            Box(Modifier.clearAndSetSemantics {}) { Avatar(s.account.avatar) { vm.openProfile(s.account) } }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 // who and when on one line, as on the web: the name keeps its place (up to half),
                 // the @handle gives way first, the time stays at the right.
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f).clickable { vm.openProfile(s.account) }, verticalAlignment = Alignment.CenterVertically) {
                         EmojiText(s.account.name, s.account.emojis, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
                         Spacer(Modifier.width(6.dp))
@@ -82,10 +101,12 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     }
                     visibilityIcon(s.visibility)?.let { Icon(it, null, tint = Muted, modifier = Modifier.padding(start = Space.s1).size(14.dp)) }
                     Text(ago(s.created_at) + if (s.edited_at != null) "・編集済み" else "", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.s1))
-                    StatusMenu(s, vm, openUrl)
+                    StatusMenu(s, vm, openUrl, menuOpen) { menuOpen = it }
                 }
-                Body(s, inThread, onLink)
-                Translate(s, vm, onLink, openUrl)
+                Column(Modifier.clearAndSetSemantics {}) {
+                    Body(s, inThread, onLink, cwOpen) { cwOpen = it }
+                    Translate(s, vm, onLink, openUrl)
+                }
                 Media(s, vm)
                 s.poll?.let { Poll(s, it, vm) }
                 s.card?.takeIf { s.media_attachments.isEmpty() && it.url.isNotBlank() }?.let { c ->
@@ -99,18 +120,19 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                         }
                     }
                 }
+                Column(Modifier.clearAndSetSemantics {}) {
                 Reactions(s.reactions) { r -> vm.react(s, r.name, !r.me) }
                 // the bookmark goes to the far end, as on the web: it is for you, not a reply to them.
                 Row(Modifier.fillMaxWidth().offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
                     ActChip(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
                     ActChip(Icons.Outlined.Repeat, s.reblogs_count, s.reblogged, "ブースト") { vm.toggle(s, "boost") }
                     ActChip(if (s.favourited) Icons.Filled.Star else Icons.Outlined.StarBorder, s.favourites_count, s.favourited, "お気に入り") { vm.toggle(s, "fav") }
-                    var picking by remember(s.id) { mutableStateOf(false) }
                     ActChip(Icons.Outlined.AddReaction, 0, false, "リアクション") { picking = true }
-                    if (picking) ReactionPicker(vm, { name -> vm.react(s, name, true) }) { picking = false }
                     Spacer(Modifier.weight(1f))
                     ActChip(if (s.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, 0, s.bookmarked, "ブックマーク") { vm.toggle(s, "bookmark") }
                 }
+                }
+                if (picking) ReactionPicker(vm, { name -> vm.react(s, name, true) }) { picking = false }
             }
         }
     }
@@ -141,28 +163,27 @@ private fun visibilityIcon(v: String) = when (v) {
 }
 
 @Composable
-private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit, open: Boolean, setOpen: (Boolean) -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val mine = vm.me?.id == s.account.id
     val ask = remember { SafetyAsk() }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.MoreVert, "メニュー", tint = Muted, modifier = Modifier.size(18.dp)) }
-        DropdownMenu(open, { open = false }) {
+        IconButton(onClick = { setOpen(true) }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.MoreVert, "メニュー", tint = Muted, modifier = Modifier.size(18.dp)) }
+        DropdownMenu(open, { setOpen(false) }) {
             s.url?.let { u ->
-                DropdownMenuItem(text = { Text("ブラウザで開く") }, onClick = { open = false; openUrl(u) })
+                DropdownMenuItem(text = { Text("ブラウザで開く") }, onClick = { setOpen(false); openUrl(u) })
                 DropdownMenuItem(text = { Text("リンクを共有") }, onClick = {
-                    open = false
+                    setOpen(false)
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), null))
                 })
             }
-            DropdownMenuItem(text = { Text("本文をコピー") }, onClick = { open = false; clip.setText(AnnotatedString(htmlToText(s.content))) })
+            DropdownMenuItem(text = { Text("本文をコピー") }, onClick = { setOpen(false); clip.setText(AnnotatedString(htmlToText(s.content))) })
             if (mine) {
-                DropdownMenuItem(text = { Text("編集") }, onClick = { open = false; vm.editStatus(s) })
-                DropdownMenuItem(text = { Text("削除", color = Danger) }, onClick = { open = false; confirm = true })
-            } else SafetyMenuItems(vm, s.account, null, ask, status = s, closeMenu = { open = false })
+                DropdownMenuItem(text = { Text("編集") }, onClick = { setOpen(false); vm.editStatus(s) })
+                DropdownMenuItem(text = { Text("削除", color = Danger) }, onClick = { setOpen(false); confirm = true })
+            } else SafetyMenuItems(vm, s.account, null, ask, status = s, closeMenu = { setOpen(false) })
         }
     }
     SafetyDialogs(vm, ask)
@@ -176,13 +197,12 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit) {
 }
 
 @Composable
-private fun Body(s: Status, expandedByDefault: Boolean, onLink: (String) -> Unit) {
-    var cw by remember(s.id) { mutableStateOf(s.spoiler_text.isBlank()) }
+private fun Body(s: Status, expandedByDefault: Boolean, onLink: (String) -> Unit, cw: Boolean, setCw: (Boolean) -> Unit) {
     var expanded by remember(s.id) { mutableStateOf(expandedByDefault) }
     val long = remember(s.content) { isLong(htmlToText(s.content)) }
     if (s.spoiler_text.isNotBlank()) {
         EmojiText(s.spoiler_text, s.emojis, fontWeight = FontWeight.SemiBold, maxLines = 4)
-        TextButton(onClick = { cw = !cw }, contentPadding = PaddingValues(0.dp)) { Text(if (cw) "たたむ" else "ひらく", color = Accent) }
+        TextButton(onClick = { setCw(!cw) }, contentPadding = PaddingValues(0.dp)) { Text(if (cw) "たたむ" else "ひらく", color = Accent) }
     }
     if (!cw) return
     RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
@@ -242,7 +262,7 @@ private fun Media(s: Status, vm: AppViewModel) {
     var shown by remember(s.id) { mutableStateOf(!s.sensitive) }
     Spacer(Modifier.height(8.dp))
     if (!shown) {
-        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(Radius.sm)).background(FillActive).clickable { shown = true }, Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(Radius.sm)).background(FillActive).clickable(onClickLabel = "見る") { shown = true }, Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.VisibilityOff, null, tint = Muted)
                 Text("センシティブな内容(${media.size}件)", color = Muted, style = MaterialTheme.typography.bodyMedium)
@@ -256,8 +276,16 @@ private fun Media(s: Status, vm: AppViewModel) {
     visual.chunked(2).forEachIndexed { row, items ->
         Row(Modifier.fillMaxWidth().padding(top = if (row > 0) 4.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items.forEachIndexed { i, m ->
+                val open = { vm.push(social.sukhi.shell.Screen.Viewer(media, media.indexOf(m).coerceAtLeast(0))) }
+                val kind = when (m.type) { "video" -> "動画"; "gifv" -> "GIF"; else -> "画像" }
+                val n = visual.indexOf(m) + 1
                 Box(Modifier.weight(1f).height(if (visual.size == 1) 240.dp else 140.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft)
-                    .clickable { vm.push(social.sukhi.shell.Screen.Viewer(media, media.indexOf(m).coerceAtLeast(0))) }) {
+                    .clickable(onClick = open)
+                    // one stop per picture: what it is, which of how many, and its description (or that it has none)
+                    .clearAndSetSemantics {
+                        contentDescription = "$kind ${n}/${visual.size}、" + (m.description?.takeIf { it.isNotBlank() } ?: "説明なし")
+                        onClick(label = "大きく見る") { open(); true }
+                    }) {
                     AsyncImage(model = m.preview_url ?: m.url, contentDescription = m.description, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     if (m.type == "video" || m.type == "gifv") Box(Modifier.align(Alignment.Center).size(44.dp).background(Color(0x88000000), CircleShape), Alignment.Center) {
                         Icon(Icons.Filled.PlayArrow, "再生", tint = Color.White)
@@ -305,4 +333,65 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
         if (!closed) TextButton(enabled = picked.isNotEmpty(), onClick = { vm.vote(s, poll, picked.sorted()) }) { Text("投票する", color = Accent) }
         Text("${poll.voters_count ?: poll.votes_count}人" + if (poll.expired) "・終了" else "", color = Muted, fontSize = 13.sp)
     }
+}
+
+// ── What TalkBack hears ─────────────────────────────────────────────────────────────────────────
+
+private val visibilityWords = mapOf("unlisted" to "未収載", "private" to "フォロワーのみ", "direct" to "ダイレクト")
+
+/** The links in a post, as (address, what they read as), in order: mentions, tags and the rest. */
+private fun links(html: String): List<Pair<String, String>> =
+    Regex("<a\\s[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(html).map { m ->
+        m.groupValues[1].replace("&amp;", "&") to htmlToText(m.groupValues[2]).ifBlank { m.groupValues[1] }
+    }.distinctBy { it.first }.toList()
+
+/** The whole post in one breath, in the order the eye reads it. */
+private fun describe(s: Status, vm: AppViewModel, cwOpen: Boolean, booster: String?): String = buildList {
+    booster?.let { add("${it} がブースト") }
+    add(buildString {
+        append(s.account.name.ifBlank { s.account.username }); append("、"); append(ago(s.created_at))
+        if (s.edited_at != null) append("、編集済み")
+        visibilityWords[s.visibility]?.let { append("、"); append(it) }
+    })
+    if (s.spoiler_text.isNotBlank()) {
+        add("注意書き: ${s.spoiler_text}")
+        if (!cwOpen) add("本文はたたまれています")
+    }
+    if (cwOpen) htmlToText(s.content).takeIf { it.isNotBlank() }?.let(::add)
+    (vm.translations[s.id] as? AppViewModel.Translated.Done)?.let { add("訳: " + htmlToText(it.t.content)) }
+    s.media_attachments.takeIf { it.isNotEmpty() }?.let { m ->
+        val kind = if (m.all { it.type == "image" }) "画像" else "添付"
+        add("$kind${m.size}件" + if (s.sensitive) "、センシティブ" else "") // each picture says its own description at its stop
+    }
+    if (s.poll != null) add("投票があります")
+    s.reactions.takeIf { it.isNotEmpty() }?.let { r -> add("リアクション " + r.joinToString("、") { "${it.label} ${it.count}" + if (it.me) "(自分も)" else "" }) }
+    listOfNotNull(
+        s.replies_count.takeIf { it > 0 }?.let { "返信$it" },
+        s.reblogs_count.takeIf { it > 0 }?.let { "ブースト$it" },
+        s.favourites_count.takeIf { it > 0 }?.let { "お気に入り$it" },
+    ).takeIf { it.isNotEmpty() }?.let { add(it.joinToString("、")) }
+    listOfNotNull("ブースト済み".takeIf { s.reblogged }, "お気に入り済み".takeIf { s.favourited }, "ブックマーク済み".takeIf { s.bookmarked })
+        .takeIf { it.isNotEmpty() }?.let { add(it.joinToString("、")) }
+}.joinToString("。")
+
+/** Everything the buttons, links and menu of a post do, as TalkBack actions. */
+private fun statusActions(
+    s: Status, vm: AppViewModel, onLink: (String) -> Unit, cwOpen: Boolean, setCw: (Boolean) -> Unit,
+    react: () -> Unit, menu: () -> Unit,
+): List<CustomAccessibilityAction> = buildList {
+    fun act(label: String, f: () -> Unit) = add(CustomAccessibilityAction(label) { f(); true })
+    act("返信") { vm.compose(s) }
+    act(if (s.reblogged) "ブーストをやめる" else "ブースト") { vm.toggle(s, "boost") }
+    act(if (s.favourited) "お気に入りから外す" else "お気に入り") { vm.toggle(s, "fav") }
+    act("リアクションを付ける", react)
+    s.reactions.forEach { r -> act(if (r.me) "${r.label} を外す" else "${r.label} を自分も付ける") { vm.react(s, r.name, !r.me) } }
+    act(if (s.bookmarked) "ブックマークを外す" else "ブックマーク") { vm.toggle(s, "bookmark") }
+    if (s.spoiler_text.isNotBlank()) act(if (cwOpen) "本文をたたむ" else "本文をひらく") { setCw(!cwOpen) }
+    if (vm.translateOffer(s) != TranslateOffer.None) {
+        if (vm.translations[s.id] is AppViewModel.Translated.Done || vm.translations[s.id] is AppViewModel.Translated.Failed) act("訳をとじる") { vm.closeTranslation(s) }
+        else act("訳を見る") { vm.translate(s) }
+    }
+    act("${s.account.name.ifBlank { s.account.username }} のプロフィール") { vm.openProfile(s.account) }
+    if (cwOpen) links(s.content).take(6).forEach { (url, text) -> act("リンク $text") { onLink(url) } }
+    act("メニュー", menu)
 }
