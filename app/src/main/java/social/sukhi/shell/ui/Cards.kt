@@ -143,6 +143,7 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val mine = vm.me?.id == s.account.id
+    val ask = remember { SafetyAsk() }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.MoreVert, "メニュー", tint = Muted, modifier = Modifier.size(18.dp)) }
         DropdownMenu(open, { open = false }) {
@@ -157,9 +158,10 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit) {
             if (mine) {
                 DropdownMenuItem(text = { Text("編集") }, onClick = { open = false; vm.editStatus(s) })
                 DropdownMenuItem(text = { Text("削除", color = Danger) }, onClick = { open = false; confirm = true })
-            }
+            } else SafetyMenuItems(vm, s.account, null, ask, status = s, closeMenu = { open = false })
         }
     }
+    SafetyDialogs(vm, ask)
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("この投稿を消しますか") }, text = { Text("もとにはもどせません") },

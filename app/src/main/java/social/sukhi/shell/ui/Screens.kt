@@ -141,9 +141,16 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
     LaunchedEffect(tab, start.id) { feeds[tab].ensure() }
     val onLink = remember(account) { { url: String -> openUrl(url) } }
     Column(Modifier.fillMaxSize()) {
+        val ask = remember(start.id) { SafetyAsk() }
         TopBar("@${account.acct}", vm::pop) {
             if (mine) IconButton({ vm.push(Screen.Settings) }) { Icon(Icons.Outlined.Settings, "設定", tint = Muted) }
+            else Box {
+                var menu by remember { mutableStateOf(false) }
+                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "メニュー", tint = Muted) }
+                DropdownMenu(menu, { menu = false }) { SafetyMenuItems(vm, account, rel, ask, closeMenu = { menu = false }) { rel = it } }
+            }
         }
+        SafetyDialogs(vm, ask) { rel = it }
         FeedList(feeds[tab], Modifier.weight(1f), empty = "投稿はありません", header = {
             item {
                 Column {
@@ -157,7 +164,8 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
                             val r = rel
                             val on = r?.following == true || r?.requested == true
                             val label = when { r?.following == true -> "フォロー中"; r?.requested == true -> "リクエスト済み"; else -> "フォロー" }
-                            if (on) QuietButton(label, { vm.follow(account, false) { rel = it } }, Modifier.padding(bottom = Space.s1), enabled = r != null)
+                            if (r?.blocking == true) QuietButton("ブロックを解く", { vm.block(account, false) { rel = it } }, Modifier.padding(bottom = Space.s1))
+                            else if (on) QuietButton(label, { vm.follow(account, false) { rel = it } }, Modifier.padding(bottom = Space.s1), enabled = r != null)
                             else PrimaryButton(label, { vm.follow(account, true) { rel = it } }, Modifier.padding(bottom = Space.s1), enabled = r != null)
                         }
                     }
@@ -259,6 +267,7 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
             ChoiceRow(null, "投稿の公開範囲", names[vm.defaultVisibility] ?: vm.defaultVisibility, { vMenu = true })
             DropdownMenu(vMenu, { vMenu = false }) { names.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { vm.chooseVisibility(k); vMenu = false }) } }
         }
+        ChoiceRow(null, "ミュート・ブロック", "している人の一覧と、解くところ", { vm.push(Screen.Muted) })
         ChoiceRow(null, "アカウントの設定をブラウザで開く", null, { openUrl("$ORIGIN/settings/profile") })
         ChoiceRow(null, if (vm.accounts.size > 1) "このアカウントからログアウト" else "ログアウト",
             if (vm.accounts.size > 1) "ほかのアカウントに切り替わります" else null, { vm.logout() }, titleColor = Danger)
@@ -318,4 +327,33 @@ private fun VideoPage(m: Media, active: Boolean) {
     LaunchedEffect(active) { player.playWhenReady = active }
     DisposableEffect(player) { onDispose { player.release() } }
     AndroidView({ PlayerView(it).apply { this.player = player; useController = m.type != "gifv"; if (m.type == "audio") controllerShowTimeoutMs = 0 } }, Modifier.fillMaxSize())
+}
+
+/** The people you muted or blocked, each with a way to undo it. */
+@Composable
+fun MutedScreen(vm: AppViewModel) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val feeds = remember { listOf(vm.feed<Account>({ it.id }) { c -> vm.api.mutes(c) }, vm.feed<Account>({ it.id }) { c -> vm.api.blocks(c) }) }
+    LaunchedEffect(tab) { feeds[tab].ensure() }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("ミュート・ブロック", vm::pop)
+        SukhiTabs(listOf("ミュート", "ブロック"), tab, { tab = it })
+        Hairline()
+        FeedList(feeds[tab], Modifier.weight(1f), empty = if (tab == 0) "ミュートしている人はいません" else "ブロックしている人はいません") { a ->
+            Row(Modifier.fillMaxWidth().clickable { vm.openProfile(a) }.padding(start = Space.s4, end = Space.s3, top = Space.s3, bottom = Space.s3), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(a.avatar, 40)
+                Spacer(Modifier.width(Space.s3))
+                Column(Modifier.weight(1f)) {
+                    EmojiText(a.name, a.emojis, fontWeight = FontWeight.Bold)
+                    Text("@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                QuietButton("解く", {
+                    val f = feeds[tab]
+                    val done: (Relationship) -> Unit = { f.remove { it.id == a.id } }
+                    if (tab == 0) vm.mute(a, false, done) else vm.block(a, false, done)
+                })
+            }
+            Hairline()
+        }
+    }
 }

@@ -167,6 +167,14 @@ class Api(private val store: Store) {
     suspend fun lookup(acct: String): Account = one(Account.serializer(), "GET", "/api/v1/accounts/lookup?acct=${enc(acct)}")
     suspend fun relationship(id: String): Relationship? =
         json.decodeFromString(ListSerializer(Relationship.serializer()), raw("GET", "/api/v1/accounts/relationships?id[]=$id").body).firstOrNull()
+    suspend fun mute(id: String, on: Boolean): Relationship = one(Relationship.serializer(), "POST", "/api/v1/accounts/$id/" + if (on) "mute" else "unmute")
+    suspend fun block(id: String, on: Boolean): Relationship = one(Relationship.serializer(), "POST", "/api/v1/accounts/$id/" + if (on) "block" else "unblock")
+    suspend fun mutes(c: String?) = page(Account.serializer(), "/api/v1/mutes", c) { it.id }
+    suspend fun blocks(c: String?) = page(Account.serializer(), "/api/v1/blocks", c) { it.id }
+    /** Tell this server's moderators. One post can go with it; the comment may be empty. */
+    suspend fun report(accountId: String, statusId: String?, comment: String) {
+        raw("POST", "/api/v1/reports", listOfNotNull("account_id" to accountId, statusId?.let { "status_ids" to it }, "comment" to comment))
+    }
     suspend fun follow(id: String, on: Boolean): Relationship = one(Relationship.serializer(), "POST", "/api/v1/accounts/$id/" + if (on) "follow" else "unfollow")
 
     suspend fun search(q: String): SearchResult = one(SearchResult.serializer(), "GET", "/api/v2/search?q=${enc(q)}&resolve=true&limit=10")

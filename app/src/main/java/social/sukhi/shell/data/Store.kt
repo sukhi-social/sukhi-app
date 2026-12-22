@@ -3,6 +3,8 @@ package social.sukhi.shell.data
 import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 
 /** One account this device is signed in to, with its own token. */
 @Serializable
@@ -13,6 +15,21 @@ data class SavedAccount(
     val avatar: String = "",
     val emojis: List<Emoji> = emptyList(),
     val token: String,
+)
+
+/** A post being written, kept so a slip of the finger (or the system closing the app) loses nothing. */
+@Serializable
+data class ComposeDraft(
+    val text: String = "",
+    val cw: String = "",
+    val cwOn: Boolean = false,
+    val visibility: String? = null,
+    val sensitive: Boolean = false,
+    /** Only what has finished uploading; a picture still on its way can't be kept. */
+    val media: List<Media> = emptyList(),
+    val poll: List<String> = emptyList(),
+    val pollMultiple: Boolean = false,
+    val at: Long = 0,
 )
 
 /**
@@ -43,6 +60,18 @@ class Store(ctx: Context) {
     var notifyEnabled: Boolean get() = p.getBoolean("notify", true); set(v) = p.edit().putBoolean("notify", v).apply()
     var defaultVisibility: String get() = p.getString("visibility", "public") ?: "public"; set(v) = p.edit().putString("visibility", v).apply()
 
+    /** Drafts of the account in use, by what they answer: "new", or "reply:<status id>". */
+    private var drafts: Map<String, ComposeDraft>
+        get() = p.getString(k("drafts"), null)?.let { runCatching { json.decodeFromString(MapSerializer(String.serializer(), ComposeDraft.serializer()), it) }.getOrNull() }.orEmpty()
+        set(v) = p.edit().putString(k("drafts"), json.encodeToString(MapSerializer(String.serializer(), ComposeDraft.serializer()), v)).apply()
+
+    fun draft(key: String): ComposeDraft? = drafts[key]
+    fun keepDraft(key: String, d: ComposeDraft) {
+        // A handful is plenty; the oldest go first.
+        drafts = (drafts + (key to d)).entries.sortedByDescending { it.value.at }.take(20).associate { it.key to it.value }
+    }
+    fun dropDraft(key: String) { if (key in drafts) drafts = drafts - key }
+
     /** Keep [a] with the token in use, and make it the account in use. */
     fun keep(a: Account) {
         val t = token ?: return
@@ -68,7 +97,7 @@ class Store(ctx: Context) {
     /** Sign the account in use out. Returns another account to use, if there is one. */
     fun forget(): SavedAccount? {
         val id = activeId
-        p.edit().remove("token").remove(k("seen_notif")).remove(k("pushed_notif")).remove("active").apply()
+        p.edit().remove("token").remove(k("seen_notif")).remove(k("pushed_notif")).remove(k("drafts")).remove("active").apply()
         accounts = accounts.filter { it.id != id }
         return accounts.firstOrNull()
     }

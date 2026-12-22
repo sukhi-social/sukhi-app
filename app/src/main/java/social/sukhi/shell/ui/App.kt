@@ -96,6 +96,7 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
                 Screen.Bookmarks -> { val f = remember { vm.feed<Status>({ it.id }) { c -> vm.api.bookmarks(c) } }; StatusFeedScreen(vm, "ブックマーク", f, openUrl, "ブックマークはまだありません") }
                 Screen.Favourites -> { val f = remember { vm.feed<Status>({ it.id }) { c -> vm.api.favourites(c) } }; StatusFeedScreen(vm, "お気に入り", f, openUrl, "お気に入りはまだありません") }
                 Screen.Settings -> SettingsScreen(vm, openUrl, askNotify)
+                Screen.Muted -> MutedScreen(vm)
                 is Screen.Viewer -> {}
                 null -> when (tab) {
                     Tab.Today -> TodayScreen(vm, openUrl, go = { tab = it })

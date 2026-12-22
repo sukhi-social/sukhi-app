@@ -75,6 +75,7 @@ sealed interface Screen {
     data object Bookmarks : Screen
     data object Favourites : Screen
     data object Settings : Screen
+    data object Muted : Screen
     data class Viewer(val media: List<Media>, val index: Int) : Screen
 }
 
@@ -292,6 +293,38 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun follow(a: Account, on: Boolean, done: (Relationship) -> Unit) = viewModelScope.launch {
         try { done(api.follow(a.id, on)) } catch (e: Exception) { toast = e.message ?: "うまくいきませんでした" }
     }
+
+    // Keeping yourself safe. Mute and block take the person's posts out of what is already loaded,
+    // so they don't stay on screen until the next reload.
+    private fun hideAccount(id: String) {
+        listOf(home, local, federated).forEach { f -> f.remove { it.account.id == id || it.reblog?.account?.id == id } }
+        notifications.remove { it.account.id == id }
+    }
+
+    fun mute(a: Account, on: Boolean, done: (Relationship) -> Unit = {}) = viewModelScope.launch {
+        try {
+            done(api.mute(a.id, on)); if (on) hideAccount(a.id)
+            toast = if (on) "@${a.acct} をミュートしました" else "@${a.acct} のミュートを解きました"
+        } catch (e: Exception) { toast = e.message ?: "うまくいきませんでした" }
+    }
+
+    fun block(a: Account, on: Boolean, done: (Relationship) -> Unit = {}) = viewModelScope.launch {
+        try {
+            done(api.block(a.id, on)); if (on) hideAccount(a.id)
+            toast = if (on) "@${a.acct} をブロックしました" else "@${a.acct} のブロックを解きました"
+        } catch (e: Exception) { toast = e.message ?: "うまくいきませんでした" }
+    }
+
+    fun report(a: Account, s: Status?, comment: String, done: (Boolean) -> Unit) = viewModelScope.launch {
+        try { api.report(a.id, s?.id, comment.trim()); toast = "通報しました"; done(true) }
+        catch (e: Exception) { toast = e.message ?: "通報できませんでした"; done(false) }
+    }
+
+    // Drafts (see ComposeDraft).
+    fun draftKey(c: Compose): String? = when { c.edit != null -> null; c.reply != null -> "reply:${c.reply.id}"; else -> "new" }
+    fun draft(key: String) = store.draft(key)
+    fun keepDraft(key: String, d: ComposeDraft) = store.keepDraft(key, d)
+    fun dropDraft(key: String) = store.dropDraft(key)
 
     fun answerFollowRequest(n: Notification, accept: Boolean) = viewModelScope.launch {
         try { api.answerFollowRequest(n.account.id, accept); notifications.remove { it.id == n.id } } catch (e: Exception) { toast = e.message }

@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import social.sukhi.shell.AppViewModel
 import social.sukhi.shell.Compose
@@ -51,26 +52,29 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
     val reply = c.reply; val editing = c.edit
     val scope = rememberCoroutineScope()
     val key = remember { UUID.randomUUID().toString() }
-    var text by remember {
-        mutableStateOf(
-            when {
-                reply != null -> (listOf(reply.account.acct) + reply.mentions.map { it.acct }).distinct()
-                    .filter { it != vm.me?.acct && it != vm.me?.username }.joinToString(" ") { "@$it" }.let { if (it.isBlank()) "" else "$it " }
-                else -> ""
-            }
-        )
+    // What was being written here last time (a new post, or a reply to this post), if anything.
+    val draftKey = remember { vm.draftKey(c) }
+    val saved = remember { draftKey?.let(vm::draft) }
+    val startText = remember {
+        when {
+            reply != null -> (listOf(reply.account.acct) + reply.mentions.map { it.acct }).distinct()
+                .filter { it != vm.me?.acct && it != vm.me?.username }.joinToString(" ") { "@$it" }.let { if (it.isBlank()) "" else "$it " }
+            else -> ""
+        }
     }
-    var cw by remember { mutableStateOf("") }
-    var cwOn by remember { mutableStateOf(false) }
-    var visibility by remember {
-        mutableStateOf(
-            editing?.visibility ?: reply?.visibility?.takeIf { it == "private" || it == "direct" || (it == "unlisted" && vm.defaultVisibility == "public") } ?: vm.defaultVisibility
-        )
+    val startVisibility = remember {
+        editing?.visibility ?: reply?.visibility?.takeIf { it == "private" || it == "direct" || (it == "unlisted" && vm.defaultVisibility == "public") } ?: vm.defaultVisibility
     }
-    var sensitive by remember { mutableStateOf(editing?.sensitive ?: false) }
-    val attach = remember { mutableStateListOf<Attach>().also { l -> editing?.media_attachments?.forEach { l.add(Attach(null, it)) } } }
-    val poll = remember { mutableStateListOf<String>() }
-    var pollMultiple by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf(saved?.text ?: startText) }
+    var cw by remember { mutableStateOf(saved?.cw.orEmpty()) }
+    var cwOn by remember { mutableStateOf(saved?.cwOn ?: false) }
+    var visibility by remember { mutableStateOf(saved?.visibility ?: startVisibility) }
+    var sensitive by remember { mutableStateOf(editing?.sensitive ?: saved?.sensitive ?: false) }
+    val attach = remember { mutableStateListOf<Attach>().also { l -> (editing?.media_attachments ?: saved?.media)?.forEach { l.add(Attach(null, it)) } } }
+    val poll = remember { mutableStateListOf<String>().also { l -> saved?.poll?.let(l::addAll) } }
+    var pollMultiple by remember { mutableStateOf(saved?.pollMultiple ?: false) }
+    var restored by remember { mutableStateOf(saved != null) }
+    var sent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var altFor by remember { mutableStateOf<Attach?>(null) }
@@ -95,12 +99,35 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
     val hasContent = text.isNotBlank() || attach.isNotEmpty()
     val pollOk = poll.isEmpty() || poll.count { it.isNotBlank() } >= 2
 
+    // Anything written is kept as a draft: while typing (so the system closing the app loses
+    // nothing), and when the sheet goes away by a tap outside, a swipe, Back or やめる.
+    val dirty = text.trim() != startText.trim() || (cwOn && cw.isNotBlank()) || attach.any { it.media != null } || poll.any { it.isNotBlank() }
+    fun current() = ComposeDraft(text, cw, cwOn, visibility, sensitive, attach.mapNotNull { it.media }, poll.toList(), pollMultiple, System.currentTimeMillis())
+    if (draftKey != null) LaunchedEffect(text, cw, cwOn, visibility, sensitive, attach.count { it.media != null }, poll.toList(), pollMultiple) {
+        delay(700)
+        if (!sent) { if (dirty) vm.keepDraft(draftKey, current()) else vm.dropDraft(draftKey) }
+    }
+    val leave = {
+        if (draftKey != null && !sent) {
+            if (dirty) { vm.keepDraft(draftKey, current()); vm.toast = "下書きに残しました" } else vm.dropDraft(draftKey)
+        }
+        close()
+    }
+
     val field = RoundedCornerShape(Radius.sm)
     val fc = sukhiFieldColors()
-    ModalBottomSheet(onDismissRequest = close, containerColor = Paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(onDismissRequest = leave, containerColor = Paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             reply?.let { Text("${it.account.name} に返信", color = Muted, fontSize = 13.sp) }
             if (editing != null) Text("投稿を編集", color = Muted, fontSize = 13.sp)
+            if (restored) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("下書きからつづけています", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton({
+                    text = startText; cw = ""; cwOn = false; visibility = startVisibility; sensitive = false
+                    attach.clear(); poll.clear(); pollMultiple = false; restored = false
+                    draftKey?.let(vm::dropDraft)
+                }) { Text("下書きを捨てる", color = Danger, fontSize = 13.sp) }
+            }
             if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true, placeholder = { Text("注意書き(CW)") }, shape = field, colors = fc)
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 130.dp), placeholder = { Text("いまどうしてる？") }, shape = field, colors = fc)
 
@@ -153,7 +180,7 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
             }
             err?.let { Text(it, color = Danger, fontSize = 13.sp) }
             Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = close) { Text("やめる", color = Muted) }
+                TextButton(onClick = leave) { Text("やめる", color = Muted) }
                 Spacer(Modifier.width(Space.s2))
                 PrimaryButton(if (busy) "送っています" else if (editing != null) "保存" else "送る", enabled = hasContent && !over && ready && pollOk && !busy, onClick = {
                     busy = true; err = null
@@ -165,7 +192,10 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                     )
                     scope.launch {
                         attach.filter { it.alt.isNotBlank() && it.alt != it.media?.description }.forEach { a -> runCatching { vm.api.describe(a.media!!.id, a.alt) } }
-                        vm.send(d, key, editing) { e -> busy = false; if (e == null) close() else err = e }
+                        vm.send(d, key, editing) { e ->
+                            busy = false
+                            if (e == null) { sent = true; draftKey?.let(vm::dropDraft); close() } else err = e
+                        }
                     }
                 })
             }
