@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -394,6 +395,7 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
     var asked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(origin) {
         info = null; asked = null
+        if (vm.codeSent != null) vm.forgetCode()
         if (origin == null) return@LaunchedEffect
         delay(500)
         looking = true
@@ -421,7 +423,7 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
             placeholder = { Text("sukhi.social") },
             supportingText = { Text("アドレスか、@name@server のどちらでも", color = Muted) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
-            keyboardActions = KeyboardActions(onGo = { info?.let { i -> busy = true; scope.launch { vm.beginLogin(i.origin, i.kind)?.let(openUrl); busy = false } } }),
+            keyboardActions = KeyboardActions(onGo = { info?.takeIf { it.kind != HACKERSPUB }?.let { i -> busy = true; scope.launch { vm.beginLogin(i.origin, i.kind)?.let(openUrl); busy = false } } }),
             shape = RoundedCornerShape(Radius.sm), colors = sukhiFieldColors(),
         )
         // the servers used before, and sukhi.social, a tap away
@@ -442,17 +444,67 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> 
         }
 
         Spacer(Modifier.height(Space.s5))
-        PrimaryButton(if (i != null) "${i.domain} でログイン" else "ログイン", enabled = i != null && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-            val o = i ?: return@PrimaryButton
-            busy = true
-            scope.launch { vm.beginLogin(o.origin, o.kind)?.let(openUrl); busy = false }
-        })
-        Spacer(Modifier.height(Space.s2))
-        Text("ブラウザがひらきます。パスワードは、そのサーバーのページに入れます。このアプリには渡りません。", color = Muted, style = MaterialTheme.typography.bodySmall)
+        if (i != null && i.kind == HACKERSPUB) CodeLogin(vm, i)
+        else {
+            PrimaryButton(if (i != null) "${i.domain} でログイン" else "ログイン", enabled = i != null && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                val o = i ?: return@PrimaryButton
+                busy = true
+                scope.launch { vm.beginLogin(o.origin, o.kind)?.let(openUrl); busy = false }
+            })
+            Spacer(Modifier.height(Space.s2))
+            Text("ブラウザがひらきます。パスワードは、そのサーバーのページに入れます。このアプリには渡りません。", color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
         if (i != null && i.registrations) TextButton(onClick = { openUrl(i.signUp) }, contentPadding = PaddingValues(0.dp)) {
             Text("${i.domain} でアカウントをつくる", color = Accent)
         }
         vm.loginError?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.s4)) }
+    }
+}
+
+/**
+ * Hackers' Pub's way in: a username or email, then the six letters the server mails. Nothing
+ * here is a password; the code works once, for a little while.
+ */
+@Composable
+private fun CodeLogin(vm: AppViewModel, i: ServerInfo) {
+    val scope = rememberCoroutineScope()
+    var who by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val sent = vm.codeSent
+    if (sent == null) {
+        Text("ユーザー名かメールアドレス", style = MaterialTheme.typography.labelLarge, color = Muted)
+        Spacer(Modifier.height(Space.s2))
+        fun send() { if (who.isBlank() || busy) return; busy = true; scope.launch { vm.sendCode(i.origin, who); busy = false } }
+        OutlinedTextField(
+            who, { who = it }, Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("username") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+            shape = RoundedCornerShape(Radius.sm), colors = sukhiFieldColors(),
+        )
+        Spacer(Modifier.height(Space.s3))
+        PrimaryButton(if (busy) "送っています…" else "コードをメールで送る", enabled = who.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth(), onClick = { send() })
+        Spacer(Modifier.height(Space.s2))
+        Text("${i.domain} から、ログイン用のコードがメールで届きます。", color = Muted, style = MaterialTheme.typography.bodySmall)
+    } else {
+        Text("${sent.name.ifBlank { sent.handle }} さんのメールに、6文字のコードを送りました。", fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (sent.handle.isNotBlank()) Text(sent.handle, color = Muted, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(Space.s3))
+        fun finish() { if (code.isBlank() || busy) return; busy = true; scope.launch { vm.finishCode(code); busy = false } }
+        OutlinedTextField(
+            code, { code = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("コード") }, placeholder = { Text("ABC123") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onDone = { finish() }),
+            shape = RoundedCornerShape(Radius.sm), colors = sukhiFieldColors(),
+        )
+        Spacer(Modifier.height(Space.s3))
+        PrimaryButton(if (busy) "たしかめています…" else "ログイン", enabled = code.length == 6 && !busy, modifier = Modifier.fillMaxWidth(), onClick = { finish() })
+        Spacer(Modifier.height(Space.s2))
+        Text("メールにあるリンクは、パソコンのブラウザで入るときのものです。アプリではコードを入れてください。", color = Muted, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { code = ""; vm.forgetCode() }, contentPadding = PaddingValues(0.dp)) { Text("べつのアカウントにする", color = Accent) }
     }
 }
 
@@ -475,6 +527,8 @@ private fun ServerCard(i: ServerInfo) {
         i.activeMonth?.takeIf { it > 0 }?.let { Text("この30日で $it 人", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.s1)) }
         // not sukhi: say once what won't be there, so its absence later isn't a surprise
         if (i.kind == MISSKEY) Text("Misskey 系のサーバーです。リアクションも MFM もそのまま使えます。投稿の編集と、ふたりの部屋はありません。", style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = Space.s2).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(Space.s2))
+        else if (i.kind == HACKERSPUB) Text("Hackers' Pub のサーバーです。パスワードではなく、メールに届くコードで入ります。リアクションと投稿の編集は使えます。アンケートを出すことと、ふたりの部屋はありません。", style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = Space.s2).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(Space.s2))
         else if (!i.sukhi) Text("sukhi のサーバーではないので、リアクションを付けるなど、sukhi だけの機能は出ません。", style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = Space.s2).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(Space.s2))

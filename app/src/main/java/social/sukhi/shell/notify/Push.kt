@@ -126,6 +126,15 @@ class PushReceiver : PushService() {
             store.markPushShown(me.key, id)
             return
         }
+        if (me.kind == HACKERSPUB) {
+            // Hackers' Pub: {title, body, data: {notificationId, type, actorHandle, …}}; the same calm rule, replies only
+            val d = o["data"] as? kotlinx.serialization.json.JsonObject ?: return
+            if (d.s("type") !in setOf("mention", "reply", "quote")) return
+            val id = d.s("notificationId") ?: return // the same uuid the list goes by
+            Push.show(applicationContext, me.key, id, "mention", d.s("actorHandle")?.removePrefix("@"), multi)
+            store.markPushShown(me.key, id)
+            return
+        }
         val id = o.s("notification_id") ?: return
         val type = o.s("notification_type") ?: return
         Push.show(applicationContext, me.key, id, type, o.s("from"), multi, o.s("title"))

@@ -346,6 +346,28 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         else Api(store, origin = origin).authorizeUrl(state)
     } catch (e: Exception) { loginError = "このサーバーに、アプリを登録できませんでした(${e.message})"; null }
 
+    /** Hackers' Pub: where the mailed code went (token, whose account), while it is awaited. */
+    var codeSent by mutableStateOf<HackersPubApi.Challenge?>(null); private set
+    private var codeOrigin: String? = null
+
+    /** Ask [origin] (Hackers' Pub) to mail a sign-in code to [who], a username or an email address. */
+    suspend fun sendCode(origin: String, who: String) {
+        loginError = null
+        try { codeSent = HackersPubApi(store, null, origin).sendCode(who); codeOrigin = origin }
+        catch (e: Exception) { loginError = e.message ?: "コードを頼めませんでした" }
+    }
+
+    fun forgetCode() { codeSent = null; codeOrigin = null; loginError = null }
+
+    /** The code from the mail: the session it buys becomes the account in use. */
+    suspend fun finishCode(code: String) {
+        val c = codeSent ?: return
+        val origin = codeOrigin ?: return
+        loginError = null
+        try { HackersPubApi(store, null, origin).finishCode(c.token, code); codeSent = null; codeOrigin = null; store.beginNew(); reset(); onLoggedIn() }
+        catch (e: Exception) { loginError = e.message ?: "ログインできませんでした" }
+    }
+
     /** MiAuth came back with its session: ask Misskey for the token. */
     fun finishMiAuth(session: String) {
         if (session != store.pendingState) { loginError = "セッションが合いません"; return }

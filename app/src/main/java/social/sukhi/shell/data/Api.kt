@@ -47,16 +47,17 @@ class Limits(val chars: Int = 500, val media: Int = 4, val translation: Boolean 
 class ServerInfo(val origin: String, val domain: String, val title: String, val description: String, val thumbnail: String?, val sukhi: Boolean, val activeMonth: Int?, val registrations: Boolean,
                  val kind: String = MASTODON) {
     /** Where to sign up: sukhi's own page, Misskey's front page, or Mastodon's form. */
-    val signUp: String get() = origin + when { sukhi -> "/join"; kind == MISSKEY -> "/"; else -> "/auth/sign_up" }
+    val signUp: String get() = origin + when { sukhi -> "/join"; kind == MISSKEY -> "/"; kind == HACKERSPUB -> "/sign"; else -> "/auth/sign_up" }
 }
 
 /**
- * Ask [origin] what it is: a Mastodon-API server (Mastodon, sukhi-fedi and kin) or Misskey (and its
- * forks). Null when it answers as neither.
+ * Ask [origin] what it is: a Mastodon-API server (Mastodon, sukhi-fedi and kin), Misskey (and its
+ * forks), or Hackers' Pub. Null when it answers as none of them.
  */
 suspend fun detectServer(store: Store, origin: String): ServerInfo? =
     runCatching { Api(store, origin = origin).serverInfo() }.getOrNull()
         ?: runCatching { MisskeyApi(store, null, origin).serverInfo() }.getOrNull()
+        ?: runCatching { HackersPubApi(store, null, origin).serverInfo() }.getOrNull()
 
 /**
  * What someone typed as a server, made into an address: "example.social", "https://example.social/about",
@@ -85,12 +86,13 @@ private val nextRe = Regex("""<[^>]*[?&]max_id=([^&>]+)[^>]*>;\s*rel="next"""")
 open class Api(protected val store: Store, private val token: String? = null, private val origin: String? = null) {
     companion object {
         /**
-         * The API to speak to a server of [kind] ("mastodon", the default, or "misskey"). Defaults:
+         * The API to speak to a server of [kind] ("mastodon", the default, "misskey" or "hackerspub"). Defaults:
          * the account in use. sukhi-fedi, Mastodon and the like all answer the Mastodon API.
          */
         fun of(store: Store, token: String? = null, origin: String? = null, kind: String? = null): Api =
             when (kind ?: (if (origin == null) store.kind else MASTODON)) {
                 MISSKEY -> MisskeyApi(store, token, origin)
+                HACKERSPUB -> HackersPubApi(store, token, origin)
                 else -> Api(store, token, origin)
             }
     }
