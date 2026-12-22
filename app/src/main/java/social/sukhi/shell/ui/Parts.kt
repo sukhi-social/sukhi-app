@@ -283,3 +283,18 @@ fun HidingTop(top: @Composable () -> Unit, content: @Composable () -> Unit) {
         Box(Modifier.weight(1f)) { content() }
     }
 }
+
+/** The app's mark: the star of the launcher icon on a round ground, drawn (no image to load). */
+@Composable
+fun StarMark(size: androidx.compose.ui.unit.Dp, ground: Color, star: Color, modifier: Modifier = Modifier) {
+    val pts = listOf(54f to 30f, 58f to 44f, 72f to 44f, 61f to 52f, 65f to 66f, 54f to 58f, 43f to 66f, 47f to 52f, 36f to 44f, 50f to 44f)
+    androidx.compose.foundation.Canvas(modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(ground)) {
+        // a launcher's mask shows about the middle 72 of the icon's 108
+        val k = this.size.width / 72f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            pts.forEachIndexed { i, (x, y) -> if (i == 0) moveTo((x - 18f) * k, (y - 18f) * k) else lineTo((x - 18f) * k, (y - 18f) * k) }
+            close()
+        }
+        drawPath(path, star)
+    }
+}

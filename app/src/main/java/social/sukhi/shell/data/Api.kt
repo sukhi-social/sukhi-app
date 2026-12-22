@@ -34,20 +34,42 @@ class Page<T>(val items: List<T>, val next: String?)
 
 class FilePart(val name: String, val mime: String, val bytes: ByteArray)
 
-class Limits(val chars: Int = 500, val media: Int = 4, val translation: Boolean = false, val vapid: String? = null)
+class Limits(val chars: Int = 500, val media: Int = 4, val translation: Boolean = false, val vapid: String? = null, val sukhi: Boolean = true)
+
+/** A server as it introduces itself. [sukhi]: it runs sukhi-fedi, so reactions and the rest are there. */
+class ServerInfo(val origin: String, val domain: String, val title: String, val description: String, val thumbnail: String?, val sukhi: Boolean, val activeMonth: Int?, val registrations: Boolean)
+
+/**
+ * What someone typed as a server, made into an address: "example.social", "https://example.social/about",
+ * "@me@example.social" and "me@example.social" all mean https://example.social. Null if it can't be one.
+ */
+fun serverOrigin(typed: String): String? {
+    var t = typed.trim().lowercase()
+    t = t.removePrefix("https://").removePrefix("http://")
+    t = t.substringBefore('/').substringBefore('?').substringBefore('#')
+    if ('@' in t) t = t.substringAfterLast('@')
+    t = t.trimEnd('.')
+    // a name with at least one dot, letters, digits and hyphens (IDN as typed is left to the system)
+    if (!Regex("^(?=.{3,253}$)([a-z0-9\\p{L}]([a-z0-9\\p{L}-]*[a-z0-9\\p{L}])?\\.)+[a-z0-9\\p{L}-]{2,}(:[0-9]{1,5})?$").matches(t)) return null
+    return "https://$t"
+}
 
 private class Resp(val body: String, val link: String?)
 
 private val nextRe = Regex("""<[^>]*[?&]max_id=([^&>]+)[^>]*>;\s*rel="next"""")
 
 /** Plain Mastodon-compatible client for sukhi.social's gateway. */
-/** [token] speaks as one saved account instead of the one in use (for pushes in the background). */
-class Api(private val store: Store, private val token: String? = null) {
+/**
+ * One server's API. By default the server and token of the account in use; [token] and [origin]
+ * speak as one saved account instead (pushes in the background), or to a server being signed in to.
+ */
+class Api(private val store: Store, private val token: String? = null, private val origin: String? = null) {
+    val base: String get() = origin ?: store.origin
     private suspend fun raw(
         method: String, path: String, form: List<Pair<String, String>> = emptyList(),
         file: FilePart? = null, auth: Boolean = true, idem: String? = null, jsonBody: String? = null,
     ): Resp = withContext(Dispatchers.IO) {
-        val c = URL(ORIGIN + path).openConnection() as HttpURLConnection
+        val c = URL(base + path).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 15_000
@@ -105,38 +127,51 @@ class Api(private val store: Store, private val token: String? = null) {
 
     val loggedIn get() = store.token != null
 
-    /** Register this app once; the id and secret are kept. */
+    /** Register this app on this server once; the id and secret are kept per server. */
     suspend fun ensureClient(): Pair<String, String> {
-        val id = store.clientId; val secret = store.clientSecret
-        if (id != null && secret != null) return id to secret
+        store.client(base)?.let { return it }
         val r = json.decodeFromString(AppReg.serializer(), call("POST", "/api/v1/apps", mapOf(
             "client_name" to "sukhi (Android)", "redirect_uris" to REDIRECT, "scopes" to SCOPES, "website" to ORIGIN,
         ), auth = false))
-        store.clientId = r.client_id; store.clientSecret = r.client_secret
+        store.keepClient(base, r.client_id, r.client_secret)
         return r.client_id to r.client_secret
     }
 
     suspend fun authorizeUrl(state: String): String {
         val (id, _) = ensureClient()
-        return "$ORIGIN/oauth/authorize?client_id=${enc(id)}&redirect_uri=${enc(REDIRECT)}&response_type=code&scope=${enc(SCOPES)}&state=${enc(state)}"
+        return "$base/oauth/authorize?client_id=${enc(id)}&redirect_uri=${enc(REDIRECT)}&response_type=code&scope=${enc(SCOPES)}&state=${enc(state)}"
     }
 
+    /** Trade the browser's code for a token, which becomes the one in use, on this server. */
     suspend fun exchange(code: String) {
         val (id, secret) = ensureClient()
         val t = json.decodeFromString(TokenResp.serializer(), call("POST", "/oauth/token", mapOf(
             "grant_type" to "authorization_code", "code" to code, "client_id" to id, "client_secret" to secret, "redirect_uri" to REDIRECT,
         ), auth = false))
         store.token = t.access_token
+        store.origin = base
+    }
+
+    /** What a server says about itself, before signing in: to show it, and to know whether it is sukhi. */
+    suspend fun serverInfo(): ServerInfo {
+        val o = json.parseToJsonElement(raw("GET", "/api/v2/instance", auth = false).body).jsonObject
+        fun s(k: String) = o[k]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val thumb = o["thumbnail"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
+        val users = o["usage"]?.jsonObject?.get("users")?.jsonObject?.get("active_month")?.jsonPrimitive?.intOrNull
+        val reg = o["registrations"]?.jsonObject?.get("enabled")?.jsonPrimitive?.contentOrNull == "true"
+        return ServerInfo(base, s("domain").ifBlank { hostOf(base) }, s("title"), s("description"), thumb, s("version").contains("sukhi-fedi"), users, reg)
     }
 
     suspend fun me(): Account = one(Account.serializer(), "GET", "/api/v1/accounts/verify_credentials")
 
     /** Server limits; the defaults stand when the instance doesn't say. */
     suspend fun limits(): Limits = runCatching {
-        val o = json.parseToJsonElement(raw("GET", "/api/v2/instance").body).jsonObject["configuration"]?.jsonObject
+        val root = json.parseToJsonElement(raw("GET", "/api/v2/instance").body).jsonObject
+        val o = root["configuration"]?.jsonObject
         Limits(
             chars = o?.get("statuses")?.jsonObject?.get("max_characters")?.jsonPrimitive?.intOrNull ?: 500,
             media = o?.get("statuses")?.jsonObject?.get("max_media_attachments")?.jsonPrimitive?.intOrNull ?: 4,
+            sukhi = root?.get("version")?.jsonPrimitive?.contentOrNull?.contains("sukhi-fedi") ?: true,
             translation = o?.get("translation")?.jsonObject?.get("enabled")?.jsonPrimitive?.contentOrNull == "true",
             vapid = o?.get("vapid")?.jsonObject?.get("public_key")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
         )

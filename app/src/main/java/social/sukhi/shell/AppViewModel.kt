@@ -92,6 +92,14 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     var me by mutableStateOf<Account?>(null); private set
     var loginError by mutableStateOf<String?>(null)
     var limits by mutableStateOf(Limits()); private set
+    /** The server of the account in use, as "https://example.social". */
+    var server by mutableStateOf(store.origin); private set
+    /** The sign-in screen is open over the app, to add an account (on this server or another). */
+    var addingAccount by mutableStateOf(false)
+    /** Servers signed in to on this device before, to offer on the sign-in screen. */
+    val knownServers: List<String> get() = (store.knownServers + store.accounts.map { it.origin } + ORIGIN).distinct()
+    /** Ask [origin] about itself, for the sign-in screen. Null if it doesn't answer as a server. */
+    suspend fun lookServer(origin: String): ServerInfo? = runCatching { Api(store, origin = origin).serverInfo() }.getOrNull()
     var toast by mutableStateOf<String?>(null)
     /** Every account signed in on this device; [me] is the one in use. */
     var accounts by mutableStateOf(store.accounts); private set
@@ -190,7 +198,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** A push was tapped: show that account's notifications. */
     var wantNotifications by mutableStateOf(false)
     fun openFromPush(accountId: String) {
-        if (accountId != store.activeId) store.accounts.firstOrNull { it.id == accountId }?.let(::switchTo)
+        if (accountId != store.activeId) store.accounts.firstOrNull { it.key == accountId }?.let(::switchTo)
         wantNotifications = true
     }
     fun chooseDeliveryOff(off: Boolean) { deliveryOff = off; store.deliveryOff = off; if (off) hideTrip() }
@@ -254,6 +262,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun onLoggedIn() {
         loggedIn = true
+        server = store.origin; addingAccount = false
         val asked = store.token // a switch while this is on its way must not file the answer under the next token
         viewModelScope.launch {
             runCatching { api.me() }
@@ -320,27 +329,28 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { api.saveMarker("home", id) } }
     }
 
-    /** Start the browser login; returns the URL to open. */
-    suspend fun beginLogin(): String? = try {
+    /** Start the browser login on [origin]; returns the URL to open. */
+    suspend fun beginLogin(origin: String): String? = try {
         val state = UUID.randomUUID().toString().replace("-", "")
         store.pendingState = state
+        store.pendingOrigin = origin
         loginError = null
-        api.authorizeUrl(state)
-    } catch (e: Exception) { loginError = e.message; null }
+        Api(store, origin = origin).authorizeUrl(state)
+    } catch (e: Exception) { loginError = "このサーバーに、アプリを登録できませんでした(${e.message})"; null }
 
     fun finishLogin(code: String, state: String?) {
         if (state != store.pendingState) { loginError = "state が合いません"; return }
         store.pendingState = null
         viewModelScope.launch {
             // Adding an account while signed in: the token in use only changes once the new one is in hand.
-            try { api.exchange(code); store.beginNew(); reset(); onLoggedIn() }
-            catch (e: Exception) { if (loggedIn) toast = "ログインできませんでした" else loginError = e.message }
+            try { Api(store, origin = store.pendingOrigin ?: ORIGIN).exchange(code); store.pendingOrigin = null; store.beginNew(); reset(); onLoggedIn() }
+            catch (e: Exception) { if (loggedIn && !addingAccount) toast = "ログインできませんでした" else loginError = "ログインできませんでした(${e.message})" }
         }
     }
 
     /** Move to another account signed in on this device. */
     fun switchTo(a: SavedAccount) {
-        if (a.id == store.activeId) return
+        if (a.key == store.activeId) return
         store.use(a); reset(); onLoggedIn()
     }
 
@@ -362,6 +372,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         homeMarkerAtOpen = null; homeMarker = null; homeRestored = false; markersAsked = false
         listOf(home, local, federated, notifications, rooms).forEach { it.clear() }
         stack.clear(); patches.clear(); deleted.clear(); composing = null
+        // what belongs to one server: its emoji, translations of its posts, a trip under way
+        customEmojis = emptyList(); translations.clear(); hideTrip(); fullAccounts.clear(); limits = Limits()
     }
 
     /**

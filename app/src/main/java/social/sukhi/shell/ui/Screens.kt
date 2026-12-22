@@ -306,8 +306,8 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
             DropdownMenu(vMenu, { vMenu = false }) { names.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { vm.chooseVisibility(k); vMenu = false }) } }
         }
         ChoiceRow(null, "ミュート・ブロック", "している人の一覧と、解くところ", { vm.push(Screen.Muted) })
-        ChoiceRow(null, "アカウントの設定をブラウザで開く", null, { openUrl("$ORIGIN/settings/profile") })
-        ChoiceRow(null, "訳の設定をブラウザで開く", "読めることば・学んでいることば・訳し役", { openUrl("$ORIGIN/settings/translation") })
+        ChoiceRow(null, "アカウントの設定をブラウザで開く", hostOf(vm.server), { openUrl("${vm.server}/settings/profile") })
+        if (vm.limits.sukhi) ChoiceRow(null, "訳の設定をブラウザで開く", "読めることば・学んでいることば・訳し役", { openUrl("${vm.server}/settings/translation") })
         ChoiceRow(null, if (vm.accounts.size > 1) "このアカウントからログアウト" else "ログアウト",
             if (vm.accounts.size > 1) "ほかのアカウントに切り替わります" else null, { vm.logout() }, titleColor = Danger)
         val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
@@ -442,15 +442,5 @@ private fun AppIconRow(vm: AppViewModel) {
 
 /** The icon drawn as the launcher would: its ground in a circle, and the star of ic_fg. */
 @Composable
-private fun IconPreview(a: social.sukhi.shell.AppIcon, size: androidx.compose.ui.unit.Dp) {
-    val pts = listOf(54f to 30f, 58f to 44f, 72f to 44f, 61f to 52f, 65f to 66f, 54f to 58f, 43f to 66f, 47f to 52f, 36f to 44f, 50f to 44f)
-    androidx.compose.foundation.Canvas(Modifier.size(size).clip(CircleShape).background(Color(a.ground)).border(1.dp, Line, CircleShape)) {
-        // a launcher's mask shows about the middle 72 of the icon's 108
-        val k = this.size.width / 72f
-        val path = androidx.compose.ui.graphics.Path().apply {
-            pts.forEachIndexed { i, (x, y) -> if (i == 0) moveTo((x - 18f) * k, (y - 18f) * k) else lineTo((x - 18f) * k, (y - 18f) * k) }
-            close()
-        }
-        drawPath(path, Color(a.star))
-    }
-}
+private fun IconPreview(a: social.sukhi.shell.AppIcon, size: androidx.compose.ui.unit.Dp) =
+    StarMark(size, Color(a.ground), Color(a.star), Modifier.border(1.dp, Line, CircleShape))

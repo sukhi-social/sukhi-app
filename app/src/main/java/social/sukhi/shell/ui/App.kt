@@ -7,6 +7,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
+import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +64,7 @@ private enum class Tab(val label: String, val icon: androidx.compose.ui.graphics
 @Composable
 fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
     if (!vm.loggedIn) { Login(vm, openUrl); return }
+    if (vm.addingAccount) { BackHandler { vm.addingAccount = false }; Login(vm, openUrl, onCancel = { vm.addingAccount = false }); return }
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
     val top = vm.stack.lastOrNull()
     // The image viewer lies over the screen it was opened from. Swapping that screen out for it (as
@@ -281,25 +296,27 @@ private fun TodayScreen(vm: AppViewModel, openUrl: (String) -> Unit, go: (Tab) -
 private fun AccountSwitcher(vm: AppViewModel, openUrl: (String) -> Unit, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val current = vm.me?.id
+    // with accounts on two servers, each says which: "@me@example.social"
+    val servers = vm.accounts.map { it.origin }.distinct().size
     ModalBottomSheet(onDismissRequest = close, containerColor = Paper) {
         Column(Modifier.navigationBarsPadding().padding(bottom = Space.s4)) {
             SectionHead("アカウント")
             vm.accounts.forEach { a ->
-                val on = a.id == current
+                val on = a.id == current && a.origin == vm.server
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).selectable(on, onClick = { close(); vm.switchTo(a) }).padding(horizontal = Space.s4, vertical = Space.s2),
                     verticalAlignment = Alignment.CenterVertically) {
                     Avatar(a.avatar, 40)
                     Spacer(Modifier.width(Space.s3))
                     Column(Modifier.weight(1f)) {
                         EmojiText(a.name.ifBlank { a.acct }, a.emojis, fontWeight = FontWeight.Bold)
-                        Text("@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (servers > 1) a.handle else "@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (on) Icon(Icons.Filled.Check, "いまのアカウント", tint = Accent)
                 }
                 Hairline(Modifier.padding(horizontal = Space.s4))
             }
-            ChoiceRow(Icons.Outlined.PersonAdd, "アカウントを足す", "ブラウザで、ほかのアカウントに入ります", {
-                close(); scope.launch { vm.beginLogin()?.let(openUrl) }
+            ChoiceRow(Icons.Outlined.PersonAdd, "アカウントを足す", "このサーバーでも、ほかのサーバーでも", {
+                close(); vm.addingAccount = true
             })
         }
     }
@@ -357,19 +374,105 @@ private fun NotificationRow(n: Notification, unread: Boolean, vm: AppViewModel) 
     Hairline()
 }
 
+/**
+ * Signing in: choose a server (sukhi.social, one used before, or any address), see what it says
+ * about itself, then sign in in the browser. The password goes to the server's own page, never
+ * to this app. [onCancel] when adding an account over the app.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Login(vm: AppViewModel, openUrl: (String) -> Unit) {
+private fun Login(vm: AppViewModel, openUrl: (String) -> Unit, onCancel: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope()
+    var typed by rememberSaveable { mutableStateOf(hostOf(vm.knownServers.first())) }
     var busy by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("sukhi.social", style = MaterialTheme.typography.displaySmall, color = Accent)
+    val origin = remember(typed) { serverOrigin(typed) }
+    // what the typed server says about itself; asked a moment after typing stops
+    var info by remember { mutableStateOf<ServerInfo?>(null) }
+    var looking by remember { mutableStateOf(false) }
+    var asked by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(origin) {
+        info = null; asked = null
+        if (origin == null) return@LaunchedEffect
+        delay(500)
+        looking = true
+        info = vm.lookServer(origin)
+        asked = origin; looking = false
+    }
+    val c = SukhiTheme.colors
+    Column(Modifier.fillMaxSize().background(Paper).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Space.s5, vertical = Space.s4)) {
+        if (onCancel != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onCancel) { Text("やめる", color = Muted) }
+        }
+        Spacer(Modifier.height(if (onCancel != null) Space.s4 else 48.dp))
+        StarMark(64.dp, c.accent, Color.White, Modifier.clearAndSetSemantics {})
+        Spacer(Modifier.height(Space.s4))
+        Text(if (onCancel != null) "アカウントを足す" else "sukhi へようこそ", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(Space.s2))
-        Text("ブラウザでログインして、この端末に入ります", color = Muted)
-        Spacer(Modifier.height(28.dp))
-        PrimaryButton("ログイン", enabled = !busy, onClick = {
+        Text("サーバーをえらんで、ブラウザでログインします。", color = Muted)
+
+        Spacer(Modifier.height(Space.s6))
+        Text("サーバー", style = MaterialTheme.typography.labelLarge, color = Muted)
+        Spacer(Modifier.height(Space.s2))
+        OutlinedTextField(
+            typed, { typed = it }, Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("sukhi.social") },
+            supportingText = { Text("アドレスか、@name@server のどちらでも", color = Muted) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onGo = { info?.let { i -> busy = true; scope.launch { vm.beginLogin(i.origin)?.let(openUrl); busy = false } } }),
+            shape = RoundedCornerShape(Radius.sm), colors = sukhiFieldColors(),
+        )
+        // the servers used before, and sukhi.social, a tap away
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+            vm.knownServers.forEach { o -> SukhiTab(hostOf(o), origin == o, { typed = hostOf(o) }) }
+        }
+
+        Spacer(Modifier.height(Space.s4))
+        val i = info
+        when {
+            typed.isBlank() -> {}
+            origin == null -> Text("サーバーのアドレスの形ではないみたいです。", color = Danger, style = MaterialTheme.typography.bodyMedium)
+            looking || (asked != origin) -> Text("サーバーをたずねています…", color = Muted, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            i == null -> Text("このサーバーには、つながりませんでした。アドレスを確かめてください。", color = Danger, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            else -> ServerCard(i)
+        }
+
+        Spacer(Modifier.height(Space.s5))
+        PrimaryButton(if (i != null) "${i.domain} でログイン" else "ログイン", enabled = i != null && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+            val o = i?.origin ?: return@PrimaryButton
             busy = true
-            scope.launch { vm.beginLogin()?.let(openUrl); busy = false }
+            scope.launch { vm.beginLogin(o)?.let(openUrl); busy = false }
         })
+        Spacer(Modifier.height(Space.s2))
+        Text("ブラウザがひらきます。パスワードは、そのサーバーのページに入れます。このアプリには渡りません。", color = Muted, style = MaterialTheme.typography.bodySmall)
+        if (i != null && i.registrations) TextButton(onClick = { openUrl(i.origin + if (i.sukhi) "/join" else "/auth/sign_up") }, contentPadding = PaddingValues(0.dp)) {
+            Text("${i.domain} でアカウントをつくる", color = Accent)
+        }
         vm.loginError?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.s4)) }
+    }
+}
+
+/** A server as it introduces itself: its picture, name, a few lines, and whether it is sukhi. */
+@Composable
+private fun ServerCard(i: ServerInfo) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(Sheet).border(1.dp, Line, RoundedCornerShape(Radius.card)).padding(Space.s4)
+        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            i.thumbnail?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft)) }
+                ?: StarMark(48.dp, FillSoft, Muted)
+            Spacer(Modifier.width(Space.s3))
+            Column(Modifier.weight(1f)) {
+                Text(i.title.ifBlank { i.domain }, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(i.domain, color = Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        val about = htmlToText(i.description)
+        if (about.isNotBlank()) Text(about, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s2))
+        i.activeMonth?.takeIf { it > 0 }?.let { Text("この30日で $it 人", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.s1)) }
+        // not sukhi: say once what won't be there, so its absence later isn't a surprise
+        if (!i.sukhi) Text("sukhi のサーバーではないので、リアクションを付けるなど、sukhi だけの機能は出ません。", style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = Space.s2).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(Space.s2))
     }
 }
