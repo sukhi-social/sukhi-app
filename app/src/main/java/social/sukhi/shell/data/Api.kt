@@ -197,7 +197,13 @@ open class Api(protected val store: Store, private val token: String? = null, pr
     open suspend fun serverInfo(): ServerInfo {
         val o = json.parseToJsonElement(raw("GET", "/api/v2/instance", auth = false).body).jsonObject
         fun s(k: String) = o[k]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val thumb = o["thumbnail"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
+        // the square site icon (Mastodon 4.3+, sukhi) suits the little tile better than the wide thumbnail
+        val icon = runCatching {
+            (o["icon"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject }
+                ?.maxByOrNull { it["size"]?.jsonPrimitive?.contentOrNull?.substringBefore('x')?.toIntOrNull() ?: 0 }
+                ?.get("src")?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        val thumb = icon?.takeIf { it.isNotBlank() } ?: o["thumbnail"]?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
         val users = o["usage"]?.jsonObject?.get("users")?.jsonObject?.get("active_month")?.jsonPrimitive?.intOrNull
         val reg = o["registrations"]?.jsonObject?.get("enabled")?.jsonPrimitive?.contentOrNull == "true"
         return ServerInfo(base, s("domain").ifBlank { hostOf(base) }, s("title"), s("description"), thumb, s("version").contains("sukhi-fedi"), users, reg)

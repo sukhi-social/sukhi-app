@@ -275,7 +275,23 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
         if (!d.containsKey("webPushVapidPublicKey")) error("not hackers' pub")
         val meta = runCatching { nodeInfo() }.getOrNull()
         return ServerInfo(base, hostOf(base), meta?.str("nodeName") ?: "Hackers' Pub", meta?.str("nodeDescription").orEmpty(),
-            null, sukhi = false, activeMonth = null, registrations = false, kind = HACKERSPUB)
+            runCatching { appIcon() }.getOrNull() ?: "$base/apple-icon-180.png", sukhi = false, activeMonth = null, registrations = false, kind = HACKERSPUB)
+    }
+
+    /** A PNG icon the web app's manifest names (the favicon is SVG, which the app can't draw). */
+    private suspend fun appIcon(): String? {
+        val m = json.parseToJsonElement(raw("GET", "/manifest.json", auth = false).body).jsonObject
+        val src = m["icons"].arr().mapNotNull { it.obj() }
+            .filter { it.str("type") == "image/png" || it.str("src").orEmpty().endsWith(".png") }
+            // the smallest that is still sharp at the tile's size
+            .sortedBy { it.str("sizes")?.substringBefore('x')?.toIntOrNull()?.let { n -> if (n >= 96) n else 10_000 - n } ?: 20_000 }
+            .firstOrNull()?.str("src") ?: return null
+        return when {
+            src.startsWith("https://") -> src
+            src.startsWith("//") || ':' in src -> null
+            src.startsWith("/") -> base + src
+            else -> "$base/$src" // relative to /manifest.json
+        }
     }
 
     /** The server's nodeinfo metadata (its name and a line about it), if it says. */

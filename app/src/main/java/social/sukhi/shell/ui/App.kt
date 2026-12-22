@@ -517,11 +517,12 @@ private fun ServerCard(i: ServerInfo) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.card)).background(Sheet).border(1.dp, Line, RoundedCornerShape(Radius.card)).padding(Space.s4)
         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // a picture that is missing or doesn't load leaves the star, not an empty square
+            // a picture that is missing or doesn't load leaves the star, not an empty square; a picture
+            // sits on white, as icons are drawn for it (a dark "好" on clear would vanish in the dark)
             var broken by remember(i.thumbnail) { mutableStateOf(false) }
             val thumb = i.thumbnail?.takeIf { it.isNotBlank() && !broken }
             if (thumb != null) AsyncImage(thumb, null, contentScale = ContentScale.Crop, onError = { broken = true },
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft))
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(Radius.sm)).background(Color.White))
             else StarMark(48.dp, FillSoft, Muted)
             Spacer(Modifier.width(Space.s3))
             Column(Modifier.weight(1f)) {
