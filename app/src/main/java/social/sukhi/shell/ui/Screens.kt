@@ -45,6 +45,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import social.sukhi.shell.AppViewModel
 import social.sukhi.shell.Feed
@@ -63,14 +64,15 @@ fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.(
     Hairline()
 }
 
-/** A feed as a column that pages itself, pulls to refresh, and shows its state at the bottom. */
+/**
+ * A feed as a column that pulls to refresh and shows its state at the bottom. It does not load more
+ * by itself on purpose: the next page comes when you press "もっと読む", so a list has an end you
+ * can reach and leave.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun <T> FeedList(feed: Feed<T>, modifier: Modifier = Modifier, header: (LazyListScope.() -> Unit)? = null, empty: String = "まだなにもありません", row: @Composable (T) -> Unit) {
     val state = rememberLazyListState()
-    LaunchedEffect(state, feed.items.size) {
-        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if (it >= feed.items.size - 4) feed.more() }
-    }
     PullToRefreshBox(isRefreshing = feed.loading && (feed.items.isEmpty() || state.firstVisibleItemIndex == 0), onRefresh = feed::refresh, modifier = modifier) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             header?.invoke(this)
@@ -85,6 +87,7 @@ fun <T> FeedList(feed: Feed<T>, modifier: Modifier = Modifier, header: (LazyList
                     feed.loading && feed.items.isNotEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(color = Accent, modifier = Modifier.size(24.dp)) }
                     feed.loaded && feed.items.isEmpty() -> Text(empty, color = Muted, modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center)
                     feed.ended && feed.items.isNotEmpty() -> Text("ここまで", color = Muted, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center)
+                    feed.items.isNotEmpty() -> Box(Modifier.fillMaxWidth().padding(Space.s6), Alignment.Center) { QuietButton("もっと読む", feed::more) }
                 }
             }
         }
@@ -106,10 +109,14 @@ fun ThreadScreen(vm: AppViewModel, s: Status, openUrl: (String) -> Unit) {
     var focus by remember(s.id) { mutableIntStateOf(0) }
     val state = rememberLazyListState()
     LaunchedEffect(s.id) {
+        // The post we were handed may be a bare copy: a notification's comes without its counts,
+        // your marks or its reactions. Ask for the post itself beside the thread, and use that.
+        val fresh = async { runCatching { vm.api.status(s.id) }.getOrNull() }
         runCatching { vm.api.context(s.id) }.onSuccess { c ->
             items.clear(); items.addAll(c.ancestors + s + c.descendants); focus = c.ancestors.size
             if (focus > 0) state.scrollToItem(focus)
         }
+        fresh.await()?.let { f -> val i = items.indexOfFirst { it.id == f.id }; if (i >= 0) items[i] = f }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar("投稿", vm::pop)
