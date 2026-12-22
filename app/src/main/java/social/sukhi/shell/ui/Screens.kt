@@ -356,9 +356,12 @@ private fun VideoPage(m: Media, active: Boolean) {
             if (m.type == "gifv") { repeatMode = Player.REPEAT_MODE_ONE; volume = 0f }
         }
     }
-    LaunchedEffect(active) { player.playWhenReady = active }
+    // "Remove animations" on the phone: nothing moves until you press play, a GIF included, so it
+    // gets the controls a GIF otherwise goes without. As on the web, which never starts one by itself.
+    val still = remember(m.id) { !android.animation.ValueAnimator.areAnimatorsEnabled() }
+    LaunchedEffect(active) { if (!active) player.playWhenReady = false else if (!still) player.playWhenReady = true }
     DisposableEffect(player) { onDispose { player.release() } }
-    AndroidView({ PlayerView(it).apply { this.player = player; useController = m.type != "gifv"; if (m.type == "audio") controllerShowTimeoutMs = 0 } }, Modifier.fillMaxSize())
+    AndroidView({ PlayerView(it).apply { this.player = player; useController = m.type != "gifv" || still; if (m.type == "audio") controllerShowTimeoutMs = 0 } }, Modifier.fillMaxSize())
 }
 
 /** The people you muted or blocked, each with a way to undo it. */
