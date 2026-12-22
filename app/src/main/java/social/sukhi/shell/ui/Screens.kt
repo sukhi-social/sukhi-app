@@ -222,7 +222,7 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
 
 @Composable
 fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
-    var q by rememberSaveable { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf(vm.searchFor.orEmpty()) }
     var result by remember { mutableStateOf<SearchResult?>(null) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -231,6 +231,8 @@ fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
         if (q.isNotBlank()) { busy = true; err = null
             scope.launch { try { result = vm.api.search(q.trim()) } catch (e: Exception) { err = e.message } finally { busy = false } } }
     }
+    // opened from an MFM search box: search at once for its words
+    LaunchedEffect(Unit) { if (vm.searchFor != null) { vm.searchFor = null; go() } }
     Column(Modifier.fillMaxSize()) {
         TopBar("さがす", vm::pop)
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(Space.s3), singleLine = true, placeholder = { Text("ひと・ことば・#タグ") },

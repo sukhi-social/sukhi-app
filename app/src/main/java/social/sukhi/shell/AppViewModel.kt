@@ -197,6 +197,8 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** A push was tapped: show that account's notifications. */
     var wantNotifications by mutableStateOf(false)
+    /** Words to search for when the search screen opens (an MFM search box was tapped). */
+    var searchFor by mutableStateOf<String?>(null)
     fun openFromPush(accountId: String) {
         if (accountId != store.activeId) store.accounts.firstOrNull { it.key == accountId }?.let(::switchTo)
         wantNotifications = true

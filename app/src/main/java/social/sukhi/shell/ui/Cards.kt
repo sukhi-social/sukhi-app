@@ -117,7 +117,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     StatusMenu(s, vm, openUrl, menuOpen) { menuOpen = it }
                 }
                 Column(Modifier.clearAndSetSemantics {}) {
-                    Body(s, inThread, onLink, cwOpen) { cwOpen = it }
+                    Body(s, vm, inThread, onLink, cwOpen) { cwOpen = it }
                     Translate(s, vm, onLink, openUrl)
                 }
                 Media(s, vm)
@@ -219,7 +219,7 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit, o
 }
 
 @Composable
-private fun Body(s: Status, expandedByDefault: Boolean, onLink: (String) -> Unit, cw: Boolean, setCw: (Boolean) -> Unit) {
+private fun Body(s: Status, vm: AppViewModel, expandedByDefault: Boolean, onLink: (String) -> Unit, cw: Boolean, setCw: (Boolean) -> Unit) {
     var expanded by remember(s.id) { mutableStateOf(expandedByDefault) }
     val long = remember(s.content) { isLong(htmlToText(s.content)) }
     if (s.spoiler_text.isNotBlank()) {
@@ -227,7 +227,9 @@ private fun Body(s: Status, expandedByDefault: Boolean, onLink: (String) -> Unit
         TextButton(onClick = { setCw(!cw) }, contentPadding = PaddingValues(0.dp)) { Text(if (cw) "たたむ" else "ひらく", color = Accent) }
     }
     if (!cw) return
-    RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
+    // a Misskey-family post: its MFM source, drawn with every mark that stands still
+    if (!s.mfm.isNullOrBlank()) MfmBody(remember(s, vm, onLink) { MfmPost(s, vm, onLink) }, collapsed = long && !expanded)
+    else RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
     if (long && !expanded) TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(0.dp)) { Text("続きを読む", color = Accent) }
 }
 

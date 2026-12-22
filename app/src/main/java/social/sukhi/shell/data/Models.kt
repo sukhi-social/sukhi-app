@@ -143,6 +143,8 @@ data class Status(
     val poll: Poll? = null,
     val edited_at: String? = null,
     val language: String? = null,
+    /** Sukhi extension: the MFM source of a Misskey-family post, drawn in place of [content] (ui/Mfm.kt). */
+    val mfm: String? = null,
     /**
      * Sukhi extension: how far your own post (from the last 2 days) has got on its way out,
      * "delivering" / "delivered" / "delayed", null for anyone else's. No hosts, no counts.
