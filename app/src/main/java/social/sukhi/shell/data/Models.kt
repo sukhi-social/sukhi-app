@@ -79,6 +79,11 @@ data class Account(
 data class AccountSource(
     /** The home timeline's starting filter: a comma list of [TimelineFilter] keys, "" = none. */
     val home_filter: String = "",
+    /** Languages you read (no "see the translation" for them) and are learning (shown folded). */
+    val translate_reads: List<String> = emptyList(),
+    val translate_learns: List<String> = emptyList(),
+    val translate_engine: String = "libre",
+    val translate_deepl_key_hint: String? = null,
 )
 
 /** sukhi's timeline filters, in the order the web shows them. */
@@ -137,8 +142,18 @@ data class Status(
     val tags: List<Tag> = emptyList(),
     val poll: Poll? = null,
     val edited_at: String? = null,
+    val language: String? = null,
     /** Sukhi extension (Pleroma's shape): emoji reactions other than the ⭐ favourite. */
     val reactions: List<Reaction> = emptyList(),
+)
+
+/** Mastodon's Translation entity, as sukhi answers it. */
+@Serializable
+data class Translation(
+    val content: String = "",
+    val spoiler_text: String = "",
+    val detected_source_language: String? = null,
+    val provider: String? = null,
 )
 
 /** Where you left a timeline, kept on the server so every device (and the web) agrees. */

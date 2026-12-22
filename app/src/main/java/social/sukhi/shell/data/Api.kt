@@ -31,7 +31,7 @@ class Page<T>(val items: List<T>, val next: String?)
 
 class FilePart(val name: String, val mime: String, val bytes: ByteArray)
 
-class Limits(val chars: Int = 500, val media: Int = 4)
+class Limits(val chars: Int = 500, val media: Int = 4, val translation: Boolean = false)
 
 private class Resp(val body: String, val link: String?)
 
@@ -130,6 +130,7 @@ class Api(private val store: Store) {
         Limits(
             chars = o?.get("statuses")?.jsonObject?.get("max_characters")?.jsonPrimitive?.intOrNull ?: 500,
             media = o?.get("statuses")?.jsonObject?.get("max_media_attachments")?.jsonPrimitive?.intOrNull ?: 4,
+            translation = o?.get("translation")?.jsonObject?.get("enabled")?.jsonPrimitive?.contentOrNull == "true",
         )
     }.getOrDefault(Limits())
 
@@ -167,6 +168,8 @@ class Api(private val store: Store) {
     suspend fun lookup(acct: String): Account = one(Account.serializer(), "GET", "/api/v1/accounts/lookup?acct=${enc(acct)}")
     suspend fun relationship(id: String): Relationship? =
         json.decodeFromString(ListSerializer(Relationship.serializer()), raw("GET", "/api/v1/accounts/relationships?id[]=$id").body).firstOrNull()
+    /** Translate a post into [lang]; a refusal comes back as an ApiException whose message is the server's word (busy, quota, …). */
+    suspend fun translate(id: String, lang: String): Translation = one(Translation.serializer(), "POST", "/api/v1/statuses/$id/translate", listOf("lang" to lang))
     suspend fun markers(): Markers = one(Markers.serializer(), "GET", "/api/v1/markers?timeline[]=home&timeline[]=notifications")
     /** Move one timeline's marker ("home" or "notifications") to [id]. */
     suspend fun saveMarker(timeline: String, id: String) { raw("POST", "/api/v1/markers", listOf("$timeline[last_read_id]" to id)) }

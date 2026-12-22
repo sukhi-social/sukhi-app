@@ -85,6 +85,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     StatusMenu(s, vm, openUrl)
                 }
                 Body(s, inThread, onLink)
+                Translate(s, vm, onLink, openUrl)
                 Media(s, vm)
                 s.poll?.let { Poll(s, it, vm) }
                 s.card?.takeIf { s.media_attachments.isEmpty() && it.url.isNotBlank() }?.let { c ->
@@ -186,6 +187,52 @@ private fun Body(s: Status, expandedByDefault: Boolean, onLink: (String) -> Unit
     if (!cw) return
     RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
     if (long && !expanded) TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(0.dp)) { Text("続きを読む", color = Accent) }
+}
+
+/**
+ * "訳を見る" under a post in a language you don't read, as on the web. Nothing is sent until you
+ * press it. A language you are learning gets "訳をひらく" and a nudge to read it yourself first.
+ */
+@Composable
+private fun Translate(s: Status, vm: AppViewModel, onLink: (String) -> Unit, openUrl: (String) -> Unit) {
+    val offer = remember(s.id, s.content, vm.me, vm.limits) { vm.translateOffer(s) }
+    if (offer == TranslateOffer.None) return
+    when (val t = vm.translations[s.id]) {
+        null, AppViewModel.Translated.Loading -> {
+            val loading = t != null
+            if (offer == TranslateOffer.Learn) {
+                val lang = baseLang(s.language) ?: guessLang(htmlToText(s.content)).lang
+                Text("${lang?.let(::endonym) ?: "このことば"}を学んでいます。まず自分で読んでみて、わからなければ。", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.s1))
+            }
+            TextButton(onClick = { vm.translate(s) }, enabled = !loading, contentPadding = PaddingValues(0.dp)) {
+                Icon(Icons.Outlined.Translate, null, tint = Accent, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (loading) "訳しています…" else if (offer == TranslateOffer.Learn) "訳をひらく" else "訳を見る", color = Accent)
+            }
+        }
+        is AppViewModel.Translated.Done -> Column(
+            Modifier.padding(top = Space.s2).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(12.dp),
+        ) {
+            val from = t.t.detected_source_language?.let(::baseLang)?.let(::endonym)
+            val who = listOfNotNull(from?.let { "${it}から" }, t.t.provider).joinToString("・")
+            Text("訳(機械翻訳)" + if (who.isNotEmpty()) "・$who" else "", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.height(Space.s1))
+            if (t.t.spoiler_text.isNotBlank()) Text(t.t.spoiler_text, fontWeight = FontWeight.SemiBold)
+            RichBody(t.t.content, s.emojis, onLink)
+            TextButton(onClick = { vm.closeTranslation(s) }, contentPadding = PaddingValues(0.dp)) { Text("訳をとじる", color = Accent) }
+        }
+        is AppViewModel.Translated.Failed -> {
+            val (title, body, settings) = translateProblem(t.code)
+            Column(Modifier.padding(top = Space.s2).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).background(FillSoft).padding(12.dp)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Text(body, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Row {
+                    if (settings) TextButton(onClick = { openUrl("$ORIGIN/settings/translation") }) { Text("設定をひらく", color = Accent) }
+                    TextButton(onClick = { vm.closeTranslation(s) }) { Text("あとで", color = Muted) }
+                }
+            }
+        }
+    }
 }
 
 @Composable

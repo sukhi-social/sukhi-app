@@ -280,6 +280,7 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
         }
         ChoiceRow(null, "ミュート・ブロック", "している人の一覧と、解くところ", { vm.push(Screen.Muted) })
         ChoiceRow(null, "アカウントの設定をブラウザで開く", null, { openUrl("$ORIGIN/settings/profile") })
+        ChoiceRow(null, "訳の設定をブラウザで開く", "読めることば・学んでいることば・訳し役", { openUrl("$ORIGIN/settings/translation") })
         ChoiceRow(null, if (vm.accounts.size > 1) "このアカウントからログアウト" else "ログアウト",
             if (vm.accounts.size > 1) "ほかのアカウントに切り替わります" else null, { vm.logout() }, titleColor = Danger)
         val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }

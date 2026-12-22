@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import social.sukhi.shell.data.*
 import social.sukhi.shell.notify.Poller
+import social.sukhi.shell.ui.htmlToText
 
 /** One scrolling list: loads a page, appends the next on demand, keeps the error. */
 class Feed<T>(private val scope: CoroutineScope, private val idOf: (T) -> String, private val fetch: suspend (String?) -> Page<T>) {
@@ -373,6 +374,27 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             emojisLoading = false
         }
     }
+
+    // Translation: only when pressed, kept per post while the app is open (see data/Translate.kt).
+    sealed interface Translated {
+        data object Loading : Translated
+        data class Done(val t: Translation) : Translated
+        data class Failed(val code: String?) : Translated
+    }
+    val translations = mutableStateMapOf<String, Translated>()
+    private val uiLang get() = baseLang(java.util.Locale.getDefault().language) ?: "ja"
+    fun translateOffer(s: Status): TranslateOffer =
+        translateOffer(s, htmlToText(s.spoiler_text + " " + s.content), me, translatePrefs(me, uiLang), limits.translation)
+    fun translate(s: Status) {
+        if (translations[s.id] is Translated.Loading) return
+        translations[s.id] = Translated.Loading
+        viewModelScope.launch {
+            translations[s.id] = try { Translated.Done(api.translate(s.id, translatePrefs(me, uiLang).target)) }
+            catch (e: ApiException) { Translated.Failed(e.message) }
+            catch (e: Exception) { Translated.Failed(null) }
+        }
+    }
+    fun closeTranslation(s: Status) { translations.remove(s.id) }
 
     /** React to [s] with [name] (or take it back). The server answers with the post as it is now. */
     fun react(s: Status, name: String, on: Boolean) = viewModelScope.launch {
