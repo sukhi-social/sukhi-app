@@ -30,9 +30,9 @@ import social.sukhi.shell.AppViewModel
 import social.sukhi.shell.data.*
 
 @Composable
-fun Avatar(url: String, size: Int = 44, onClick: (() -> Unit)? = null) {
+fun Avatar(url: String, size: Int = 40, onClick: (() -> Unit)? = null) {
     AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop,
-        modifier = Modifier.size(size.dp).clip(CircleShape).background(Chip).let { if (onClick != null) it.clickable(onClick = onClick) else it })
+        modifier = Modifier.size(size.dp).clip(Radius.avatar).background(FillSoft).let { if (onClick != null) it.clickable(onClick = onClick) else it })
 }
 
 /** Turn a tapped link into the right place: a profile, a tag, or the browser. */
@@ -49,8 +49,9 @@ fun linkHandler(s: Status, vm: AppViewModel, openUrl: (String) -> Unit): (String
 
 @Composable
 fun RichBody(html: String, emojis: List<Emoji>, onLink: (String) -> Unit, maxLines: Int = Int.MAX_VALUE, modifier: Modifier = Modifier) {
-    val r = remember(html, emojis) { richFromHtml(html, emojis, onLink) }
-    Text(r.text, inlineContent = r.inline, fontSize = 16.sp, lineHeight = 23.sp, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    val link = Accent
+    val r = remember(html, emojis, link) { richFromHtml(html, emojis, link, onLink) }
+    Text(r.text, inlineContent = r.inline, style = MaterialTheme.typography.bodyLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
 @Composable
@@ -59,34 +60,36 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
     val boosted = s0.reblog != null
     val s = vm.patched(s0.reblog ?: s0)
     val onLink = remember(s) { linkHandler(s, vm, openUrl) }
-    Column(Modifier.fillMaxWidth().clickable { vm.openThread(s) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxWidth().clickable { vm.openThread(s) }.padding(start = Space.s4, end = Space.s3, top = Space.s3, bottom = Space.s1)) {
         if (boosted) {
-            Row(Modifier.padding(start = 56.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 52.dp, bottom = Space.s1), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Repeat, null, tint = Muted, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                EmojiText("${s0.account.name} がブースト", s0.account.emojis, color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.width(Space.s1))
+                EmojiText("${s0.account.name} がブースト", s0.account.emojis, color = Muted, fontSize = 12.sp)
             }
         }
         Row {
             Avatar(s.account.avatar) { vm.openProfile(s.account) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
+                // who and when on one line, as on the web: the name keeps its place (up to half),
+                // the @handle gives way first, the time stays at the right.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clickable { vm.openProfile(s.account) }) {
-                        EmojiText(s.account.name, s.account.emojis, fontWeight = FontWeight.Bold)
-                        Text("@${s.account.acct}", color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.weight(1f).clickable { vm.openProfile(s.account) }, verticalAlignment = Alignment.CenterVertically) {
+                        EmojiText(s.account.name, s.account.emojis, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("@${s.account.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     }
-                    visibilityIcon(s.visibility)?.let { Icon(it, null, tint = Muted, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }
-                    Text(ago(s.created_at) + if (s.edited_at != null) "・編集済み" else "", color = Muted, fontSize = 13.sp)
+                    visibilityIcon(s.visibility)?.let { Icon(it, null, tint = Muted, modifier = Modifier.padding(start = Space.s1).size(14.dp)) }
+                    Text(ago(s.created_at) + if (s.edited_at != null) "・編集済み" else "", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.s1))
                     StatusMenu(s, vm, openUrl)
                 }
-                Spacer(Modifier.height(4.dp))
                 Body(s, inThread, onLink)
                 Media(s, vm)
                 s.poll?.let { Poll(s, it, vm) }
                 s.card?.takeIf { s.media_attachments.isEmpty() && it.url.isNotBlank() }?.let { c ->
                     Spacer(Modifier.height(8.dp))
-                    OutlinedCard(onClick = { openUrl(c.url) }, border = BorderStroke(1.dp, Line), colors = CardDefaults.outlinedCardColors(containerColor = Paper)) {
+                    OutlinedCard(onClick = { openUrl(c.url) }, shape = RoundedCornerShape(Radius.card), border = BorderStroke(1.dp, Line), colors = CardDefaults.outlinedCardColors(containerColor = Sheet)) {
                         c.image?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(140.dp)) }
                         Column(Modifier.padding(12.dp)) {
                             Text(c.provider_name.ifBlank { c.url }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -95,17 +98,18 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Act(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
-                    Act(Icons.Outlined.Repeat, s.reblogs_count, s.reblogged, "ブースト") { vm.toggle(s, "boost") }
-                    Act(if (s.favourited) Icons.Filled.Star else Icons.Outlined.StarBorder, s.favourites_count, s.favourited, "お気に入り") { vm.toggle(s, "fav") }
-                    Act(if (s.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, 0, s.bookmarked, "ブックマーク") { vm.toggle(s, "bookmark") }
+                // the bookmark goes to the far end, as on the web: it is for you, not a reply to them.
+                Row(Modifier.fillMaxWidth().offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
+                    ActChip(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
+                    ActChip(Icons.Outlined.Repeat, s.reblogs_count, s.reblogged, "ブースト") { vm.toggle(s, "boost") }
+                    ActChip(if (s.favourited) Icons.Filled.Star else Icons.Outlined.StarBorder, s.favourites_count, s.favourited, "お気に入り") { vm.toggle(s, "fav") }
+                    Spacer(Modifier.weight(1f))
+                    ActChip(if (s.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, 0, s.bookmarked, "ブックマーク") { vm.toggle(s, "bookmark") }
                 }
             }
         }
     }
-    HorizontalDivider(color = Line)
+    Hairline()
 }
 
 private fun visibilityIcon(v: String) = when (v) {
@@ -132,16 +136,16 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit) {
             DropdownMenuItem(text = { Text("本文をコピー") }, onClick = { open = false; clip.setText(AnnotatedString(htmlToText(s.content))) })
             if (mine) {
                 DropdownMenuItem(text = { Text("編集") }, onClick = { open = false; vm.editStatus(s) })
-                DropdownMenuItem(text = { Text("削除", color = Color(0xFFB3261E)) }, onClick = { open = false; confirm = true })
+                DropdownMenuItem(text = { Text("削除", color = Danger) }, onClick = { open = false; confirm = true })
             }
         }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("この投稿を消しますか") }, text = { Text("もとにはもどせません") },
-        confirmButton = { TextButton(onClick = { confirm = false; vm.delete(s) }) { Text("消す", color = Color(0xFFB3261E)) } },
+        confirmButton = { TextButton(onClick = { confirm = false; vm.delete(s) }) { Text("消す", color = Danger) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("やめる", color = Muted) } },
-        containerColor = Paper,
+        containerColor = Sheet,
     )
 }
 
@@ -166,11 +170,11 @@ private fun Media(s: Status, vm: AppViewModel) {
     var shown by remember(s.id) { mutableStateOf(!s.sensitive) }
     Spacer(Modifier.height(8.dp))
     if (!shown) {
-        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(Chip).clickable { shown = true }, Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(Radius.sm)).background(FillActive).clickable { shown = true }, Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Outlined.VisibilityOff, null, tint = Muted)
-                Text("センシティブな内容(${media.size}件)", color = Muted, fontSize = 13.sp)
-                Text("タップで見る", color = Accent, fontSize = 13.sp)
+                Text("センシティブな内容(${media.size}件)", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text("タップで見る", color = Accent, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
             }
         }
         return
@@ -180,7 +184,7 @@ private fun Media(s: Status, vm: AppViewModel) {
     visual.chunked(2).forEachIndexed { row, items ->
         Row(Modifier.fillMaxWidth().padding(top = if (row > 0) 4.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items.forEachIndexed { i, m ->
-                Box(Modifier.weight(1f).height(if (visual.size == 1) 240.dp else 140.dp).clip(RoundedCornerShape(12.dp)).background(Chip)
+                Box(Modifier.weight(1f).height(if (visual.size == 1) 240.dp else 140.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft)
                     .clickable { vm.push(social.sukhi.shell.Screen.Viewer(media, media.indexOf(m).coerceAtLeast(0))) }) {
                     AsyncImage(model = m.preview_url ?: m.url, contentDescription = m.description, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     if (m.type == "video" || m.type == "gifv") Box(Modifier.align(Alignment.Center).size(44.dp).background(Color(0x88000000), CircleShape), Alignment.Center) {
@@ -194,7 +198,7 @@ private fun Media(s: Status, vm: AppViewModel) {
         }
     }
     audio.forEach { m ->
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(Chip).clickable { vm.push(social.sukhi.shell.Screen.Viewer(media, media.indexOf(m))) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).clickable { vm.push(social.sukhi.shell.Screen.Viewer(media, media.indexOf(m))) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.PlayArrow, null, tint = Accent); Spacer(Modifier.width(8.dp)); Text(m.description?.takeIf { it.isNotBlank() } ?: "音声", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -209,8 +213,8 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
     poll.options.forEachIndexed { i, o ->
         if (closed) {
             val n = o.votes_count ?: 0
-            Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(Chip)) {
-                Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxWidth(n / total.toFloat()).fillMaxHeight().background(Color(0xFFF3D2B4))) }
+            Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft)) {
+                Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxWidth(n / total.toFloat()).fillMaxHeight().background(if (i in poll.own_votes) Chip else FillActive)) }
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (i in poll.own_votes) { Icon(Icons.Filled.Check, null, tint = Accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
                     Text(o.title, Modifier.weight(1f)); Text("${n * 100 / total}%", color = Muted)
@@ -218,7 +222,7 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
             }
         } else {
             val on = i in picked
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(8.dp)).background(if (on) Color(0xFFF3D2B4) else Chip)
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = TapMin).clip(RoundedCornerShape(Radius.sm)).background(if (on) Chip else FillSoft)
                 .clickable { picked = if (poll.multiple) (if (on) picked - i else picked + i) else setOf(i) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.Circle, null, tint = if (on) Accent else Muted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp)); Text(o.title)
@@ -228,13 +232,5 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (!closed) TextButton(enabled = picked.isNotEmpty(), onClick = { vm.vote(s, poll, picked.sorted()) }) { Text("投票する", color = Accent) }
         Text("${poll.voters_count ?: poll.votes_count}人" + if (poll.expired) "・終了" else "", color = Muted, fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun Act(icon: androidx.compose.ui.graphics.vector.ImageVector, n: Int, on: Boolean, label: String, click: () -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(20.dp)).clickable(onClick = click).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = label, tint = if (on) Accent else Muted, modifier = Modifier.size(20.dp))
-        if (n > 0) { Spacer(Modifier.width(4.dp)); Text("$n", color = if (on) Accent else Muted, fontSize = 13.sp) }
     }
 }

@@ -49,7 +49,7 @@ private val emojiRe = Regex(":([A-Za-z0-9_]+):")
  * Text with custom emoji drawn inline, and (when [links] is given) tappable links.
  * [links] are (start, end, url) over [plain].
  */
-fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, String>>, onLink: (String) -> Unit): Rich {
+fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, String>>, linkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onLink: (String) -> Unit): Rich {
     val byCode = emojis.associateBy { it.shortcode }
     val matches = emojiRe.findAll(plain).filter { it.groupValues[1] in byCode }.associateBy { it.range.first }
     val used = LinkedHashMap<String, InlineTextContent>()
@@ -64,7 +64,7 @@ fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, S
             while (!open && li < sorted.size && sorted[li].first < i) li++
             if (!open && li < sorted.size && sorted[li].first == i) {
                 val (_, e, url) = sorted[li++]
-                pushLink(LinkAnnotation.Clickable(url, TextLinkStyles(SpanStyle(color = Accent, textDecoration = TextDecoration.None))) { onLink(url) })
+                pushLink(LinkAnnotation.Clickable(url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.None))) { onLink(url) })
                 open = true; openEnd = e
             }
             val m = matches[i]
@@ -85,14 +85,14 @@ fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, S
 }
 
 /** HTML to [Rich], with links (and the tap handler) from the `<a>` tags. */
-fun richFromHtml(html: String, emojis: List<Emoji>, onLink: (String) -> Unit): Rich {
+fun richFromHtml(html: String, emojis: List<Emoji>, linkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onLink: (String) -> Unit): Rich {
     val sp = toSpanned(html)
     val plain = sp.toString().trimEnd()
     val links = sp.getSpans(0, sp.length, android.text.style.URLSpan::class.java).mapNotNull { u ->
         val s = sp.getSpanStart(u); val e = minOf(sp.getSpanEnd(u), plain.length)
         if (s in 0 until e) Triple(s, e, u.url) else null
     }
-    return buildRich(plain, emojis, links, onLink)
+    return buildRich(plain, emojis, links, linkColor, onLink)
 }
 
 /** A line of text (a name, say) that may contain custom emoji. */

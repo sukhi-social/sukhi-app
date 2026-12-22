@@ -53,12 +53,14 @@ import social.sukhi.shell.data.*
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(Modifier.statusBarsPadding().padding(horizontal = if (onBack != null) 8.dp else 16.dp, vertical = if (onBack != null) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "もどる") }
-        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (onBack == null) Accent else Ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // The roof: plain ink and bold, as the web's name in the bar. The orange is kept for what you press.
+    Row(Modifier.fillMaxWidth().background(Paper).statusBarsPadding().heightIn(min = 56.dp).padding(start = if (onBack != null) Space.s1 else Space.s4, end = Space.s1),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "もどる", tint = Ink) }
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
-    HorizontalDivider(color = Line)
+    Hairline()
 }
 
 /** A feed as a column that pages itself, pulls to refresh, and shows its state at the bottom. */
@@ -140,16 +142,14 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
                         if (account.header.isNotBlank()) AsyncImage(account.header, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
                     Row(Modifier.padding(horizontal = 16.dp).offset(y = (-28).dp), verticalAlignment = Alignment.Bottom) {
-                        Box(Modifier.background(Paper, CircleShape).padding(3.dp)) { Avatar(account.avatar, 72) }
+                        Box(Modifier.background(Paper, Radius.avatar).padding(3.dp)) { Avatar(account.avatar, 72) }
                         Spacer(Modifier.weight(1f))
                         if (!mine) {
                             val r = rel
                             val on = r?.following == true || r?.requested == true
-                            Button(onClick = { vm.follow(account, !on) { rel = it } }, enabled = r != null,
-                                colors = if (on) ButtonDefaults.outlinedButtonColors(containerColor = Paper, contentColor = Accent) else ButtonDefaults.buttonColors(containerColor = Accent),
-                                modifier = Modifier.padding(bottom = 4.dp)) {
-                                Text(when { r?.following == true -> "フォロー中"; r?.requested == true -> "リクエスト済み"; else -> "フォロー" })
-                            }
+                            val label = when { r?.following == true -> "フォロー中"; r?.requested == true -> "リクエスト済み"; else -> "フォロー" }
+                            if (on) QuietButton(label, { vm.follow(account, false) { rel = it } }, Modifier.padding(bottom = Space.s1), enabled = r != null)
+                            else PrimaryButton(label, { vm.follow(account, true) { rel = it } }, Modifier.padding(bottom = Space.s1), enabled = r != null)
                         }
                     }
                     Column(Modifier.padding(horizontal = 16.dp).offset(y = (-20).dp)) {
@@ -194,7 +194,8 @@ fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         TopBar("さがす", vm::pop)
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true, placeholder = { Text("ひと・ことば・#タグ") },
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(Space.s3), singleLine = true, placeholder = { Text("ひと・ことば・#タグ") },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(Radius.sm), colors = sukhiFieldColors(),
             leadingIcon = { Icon(Icons.Outlined.Search, null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go() }))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
@@ -205,7 +206,7 @@ fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
                 if (r.accounts.isEmpty() && r.hashtags.isEmpty() && r.statuses.isEmpty() && !busy) item { Text("見つかりませんでした", color = Muted, modifier = Modifier.padding(24.dp)) }
                 if (r.accounts.isNotEmpty()) { item { Section("ひと") }; items(r.accounts, key = { "a" + it.id }) { a -> AccountRow(a) { vm.openProfile(a) } } }
                 if (r.hashtags.isNotEmpty()) { item { Section("タグ") }; items(r.hashtags, key = { "t" + it.name }) { t ->
-                    Text("#${t.name}", Modifier.fillMaxWidth().clickable { vm.openTag(t.name) }.padding(16.dp), fontSize = 17.sp, color = Accent); HorizontalDivider(color = Line) } }
+                    Text("#${t.name}", Modifier.fillMaxWidth().clickable { vm.openTag(t.name) }.padding(Space.s4), color = Accent); Hairline() } }
                 if (r.statuses.isNotEmpty()) { item { Section("投稿") }; items(r.statuses, key = { "s" + it.id }) { StatusCard(it, vm, openUrl) } }
             }
         }
@@ -213,7 +214,7 @@ fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
 }
 
 @Composable
-private fun Section(t: String) = Text(t, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+private fun Section(t: String) = SectionHead(t)
 
 @Composable
 fun AccountRow(a: Account, click: () -> Unit) {
@@ -222,10 +223,10 @@ fun AccountRow(a: Account, click: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column {
             EmojiText(a.name, a.emojis, fontWeight = FontWeight.Bold)
-            Text("@${a.acct}", color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    HorizontalDivider(color = Line)
+    Hairline()
 }
 
 @Composable
@@ -236,30 +237,23 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
     Column(Modifier.fillMaxSize()) {
         TopBar("設定", vm::pop)
         vm.me?.let { me ->
-            Row(Modifier.fillMaxWidth().clickable { vm.openProfile(me) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(me.avatar, 48); Spacer(Modifier.width(12.dp))
-                Column { EmojiText(me.name, me.emojis, fontWeight = FontWeight.Bold); Text("@${me.acct}", color = Muted, fontSize = 13.sp) }
+            Row(Modifier.fillMaxWidth().clickable { vm.openProfile(me) }.padding(Space.s4), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(me.avatar, 48); Spacer(Modifier.width(Space.s3))
+                Column { EmojiText(me.name, me.emojis, fontWeight = FontWeight.Bold); Text("@${me.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium) }
             }
-            HorizontalDivider(color = Line)
+            Hairline()
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text("通知をとどける", fontSize = 17.sp); Text("アプリを閉じていても15分ごとに確かめます", color = Muted, fontSize = 13.sp) }
-            Switch(vm.notifyEnabled, { on -> vm.chooseNotify(on); if (on) askNotify() })
+        ChoiceRow(null, "通知をとどける", "アプリを閉じていても15分ごとに確かめます", { val on = !vm.notifyEnabled; vm.chooseNotify(on); if (on) askNotify() }) {
+            Switch(vm.notifyEnabled, { on -> vm.chooseNotify(on); if (on) askNotify() }, colors = sukhiSwitchColors())
         }
-        HorizontalDivider(color = Line)
         Box {
-            Row(Modifier.fillMaxWidth().clickable { vMenu = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("投稿の公開範囲", fontSize = 17.sp); Text(names[vm.defaultVisibility] ?: vm.defaultVisibility, color = Muted, fontSize = 13.sp) }
-            }
+            ChoiceRow(null, "投稿の公開範囲", names[vm.defaultVisibility] ?: vm.defaultVisibility, { vMenu = true })
             DropdownMenu(vMenu, { vMenu = false }) { names.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { vm.chooseVisibility(k); vMenu = false }) } }
         }
-        HorizontalDivider(color = Line)
-        Text("アカウントの設定をブラウザで開く", Modifier.fillMaxWidth().clickable { openUrl("$ORIGIN/settings/profile") }.padding(16.dp), fontSize = 17.sp)
-        HorizontalDivider(color = Line)
-        Text("ログアウト", Modifier.fillMaxWidth().clickable { vm.logout() }.padding(16.dp), fontSize = 17.sp, color = Color(0xFFB3261E))
-        HorizontalDivider(color = Line)
+        ChoiceRow(null, "アカウントの設定をブラウザで開く", null, { openUrl("$ORIGIN/settings/profile") })
+        ChoiceRow(null, "ログアウト", null, { vm.logout() }, titleColor = Danger)
         val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
-        Text("sukhi $v", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+        Text("sukhi $v", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(Space.s4))
     }
 }
 

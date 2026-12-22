@@ -95,20 +95,22 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
     val hasContent = text.isNotBlank() || attach.isNotEmpty()
     val pollOk = poll.isEmpty() || poll.count { it.isNotBlank() } >= 2
 
+    val field = RoundedCornerShape(Radius.sm)
+    val fc = sukhiFieldColors()
     ModalBottomSheet(onDismissRequest = close, containerColor = Paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
             reply?.let { Text("${it.account.name} に返信", color = Muted, fontSize = 13.sp) }
             if (editing != null) Text("投稿を編集", color = Muted, fontSize = 13.sp)
-            if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true, placeholder = { Text("注意書き(CW)") })
-            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 130.dp), placeholder = { Text("いまどうしてる？") })
+            if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true, placeholder = { Text("注意書き(CW)") }, shape = field, colors = fc)
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 130.dp), placeholder = { Text("いまどうしてる？") }, shape = field, colors = fc)
 
             if (attach.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(attach) { a ->
-                    Box(Modifier.size(84.dp).clip(RoundedCornerShape(10.dp)).background(Chip).clickable(enabled = a.media != null) { altFor = a }) {
+                    Box(Modifier.size(84.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).clickable(enabled = a.media != null) { altFor = a }) {
                         AsyncImage(a.uri ?: a.media?.preview_url ?: a.media?.url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         when {
                             a.uploading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = Accent, strokeWidth = 2.dp)
-                            a.error != null -> Text("失敗", color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xAAB3261E)).padding(4.dp), fontSize = 12.sp)
+                            a.error != null -> Text("失敗", color = Color.White, modifier = Modifier.align(Alignment.Center).background(Danger.copy(alpha = 0.85f)).padding(4.dp), fontSize = 12.sp)
                             a.alt.isBlank() -> Text("ALT +", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
                             else -> Text("ALT", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
                         }
@@ -118,16 +120,16 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                     }
                 }
             }
-            attach.firstOrNull { it.error != null }?.let { Text(it.error!!, color = Color(0xFFB3261E), fontSize = 13.sp) }
+            attach.firstOrNull { it.error != null }?.let { Text(it.error!!, color = Danger, fontSize = 13.sp) }
 
             if (poll.isNotEmpty() && editing == null) Column(Modifier.padding(top = 8.dp)) {
                 poll.forEachIndexed { i, o ->
-                    OutlinedTextField(o, { poll[i] = it }, Modifier.fillMaxWidth().padding(vertical = 2.dp), singleLine = true, placeholder = { Text("選択肢 ${i + 1}") },
+                    OutlinedTextField(o, { poll[i] = it }, Modifier.fillMaxWidth().padding(vertical = 2.dp), singleLine = true, placeholder = { Text("選択肢 ${i + 1}") }, shape = field, colors = fc,
                         trailingIcon = { if (poll.size > 2) IconButton({ poll.removeAt(i) }) { Icon(Icons.Filled.Close, "消す") } })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (poll.size < 4) TextButton({ poll.add("") }) { Text("選択肢を足す", color = Accent) }
-                    Spacer(Modifier.weight(1f)); Text("複数選べる", color = Muted, fontSize = 13.sp); Switch(pollMultiple, { pollMultiple = it })
+                    Spacer(Modifier.weight(1f)); Text("複数選べる", color = Muted, fontSize = 13.sp); Switch(pollMultiple, { pollMultiple = it }, colors = sukhiSwitchColors())
                 }
             }
 
@@ -147,12 +149,13 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                 }
                 Spacer(Modifier.weight(1f))
                 val left = limit - text.length - (if (cwOn) cw.length else 0)
-                Text("$left", color = if (left < 0) Color(0xFFB3261E) else Muted, fontSize = 13.sp)
+                Text("$left", color = if (left < 0) Danger else Muted, fontSize = 13.sp)
             }
-            err?.let { Text(it, color = Color(0xFFB3261E), fontSize = 13.sp) }
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.End) {
+            err?.let { Text(it, color = Danger, fontSize = 13.sp) }
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = close) { Text("やめる", color = Muted) }
-                Button(enabled = hasContent && !over && ready && pollOk && !busy, onClick = {
+                Spacer(Modifier.width(Space.s2))
+                PrimaryButton(if (busy) "送っています" else if (editing != null) "保存" else "送る", enabled = hasContent && !over && ready && pollOk && !busy, onClick = {
                     busy = true; err = null
                     val d = Api.Draft(
                         text = text, visibility = visibility, replyTo = reply?.id, cw = if (cwOn) cw else "", sensitive = sensitive && attach.isNotEmpty(),
@@ -164,7 +167,7 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                         attach.filter { it.alt.isNotBlank() && it.alt != it.media?.description }.forEach { a -> runCatching { vm.api.describe(a.media!!.id, a.alt) } }
                         vm.send(d, key, editing) { e -> busy = false; if (e == null) close() else err = e }
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (busy) "送っています" else if (editing != null) "保存" else "送る") }
+                })
             }
         }
     }
@@ -172,9 +175,9 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
     altFor?.let { a ->
         var t by remember(a) { mutableStateOf(a.alt) }
         AlertDialog(
-            onDismissRequest = { altFor = null }, containerColor = Paper,
+            onDismissRequest = { altFor = null }, containerColor = Sheet,
             title = { Text("画像の説明(ALT)") },
-            text = { OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("見えない人にも伝わるように") }) },
+            text = { OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("見えない人にも伝わるように") }, shape = RoundedCornerShape(Radius.sm), colors = sukhiFieldColors()) },
             confirmButton = { TextButton({ a.alt = t; altFor = null }) { Text("決める", color = Accent) } },
             dismissButton = { TextButton({ altFor = null }) { Text("やめる", color = Muted) } },
         )

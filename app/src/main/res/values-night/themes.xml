@@ -1,0 +1,10 @@
+<resources>
+    <!-- the lamp-lit room (web-next's dark tokens): the window before Compose draws -->
+    <style name="Theme.Sukhi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#1F1915</item>
+        <item name="android:statusBarColor">#1F1915</item>
+        <item name="android:navigationBarColor">#1F1915</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

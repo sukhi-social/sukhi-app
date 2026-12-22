@@ -34,7 +34,9 @@ import social.sukhi.shell.Screen
 import social.sukhi.shell.data.*
 import social.sukhi.shell.notify.Poller
 
-private enum class Tab(val label: String) { Today("きょう"), Home("ホーム"), Rooms("ふたりの部屋"), Notifications("通知") }
+private enum class Tab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Today("きょう", Icons.Outlined.WbSunny), Home("ホーム", Icons.Outlined.Home), Rooms("ふたりの部屋", Icons.Outlined.Groups), Notifications("通知", Icons.Outlined.Notifications)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,22 +62,18 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
         containerColor = Paper,
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (top !is Screen.Viewer) NavigationBar(containerColor = Paper) {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t && top == null,
-                        onClick = { vm.stack.clear(); tab = t },
-                        icon = {
-                            val icon = when (t) { Tab.Today -> Icons.Outlined.WbSunny; Tab.Home -> Icons.Outlined.Home; Tab.Rooms -> Icons.Outlined.Groups; Tab.Notifications -> Icons.Outlined.Notifications }
-                            if (t == Tab.Notifications && vm.unread > 0 && tab != t) BadgedBox({ Badge(containerColor = Accent) { Text("${minOf(vm.unread, 99)}") } }) { Icon(icon, null) } else Icon(icon, null)
-                        },
-                        label = { Text(t.label, fontSize = 11.sp, maxLines = 1) },
-                    )
-                }
-            }
+            if (top !is Screen.Viewer) SukhiNavBar(
+                items = Tab.entries.map { t -> NavItem(t.label, t.icon, if (t == Tab.Notifications && tab != t) vm.unread else 0) },
+                selected = if (top == null) tab.ordinal else null,
+                onSelect = { i -> vm.stack.clear(); tab = Tab.entries[i] },
+            )
         },
         floatingActionButton = {
-            if (top == null && tab == Tab.Home) FloatingActionButton(onClick = { vm.compose() }, containerColor = Accent, contentColor = Color.White) { Icon(Icons.Filled.Edit, "書く") }
+            if (top == null && tab == Tab.Home) ExtendedFloatingActionButton(
+                onClick = { vm.compose() }, shape = Radius.pill, containerColor = Accent, contentColor = SukhiTheme.colors.onAccent,
+                elevation = FloatingActionButtonDefaults.elevation(2.dp, 2.dp, 2.dp, 2.dp),
+                icon = { Icon(Icons.Outlined.Edit, null) }, text = { Text("書く", style = MaterialTheme.typography.labelLarge) },
+            )
         },
     ) { pad ->
         Box(Modifier.padding(if (top is Screen.Viewer) PaddingValues() else pad).fillMaxSize()) {
@@ -107,9 +105,8 @@ private fun HomeScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
     LaunchedEffect(kind) { feed.ensure() }
     Column(Modifier.fillMaxSize()) {
         TopBar("ホーム", null) { IconButton({ vm.push(Screen.Search) }) { Icon(Icons.Outlined.Search, "さがす", tint = Muted) } }
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("ホーム", "ローカル", "みんな").forEachIndexed { i, t -> FilterChip(kind == i, { kind = i }, { Text(t) }) }
-        }
+        SukhiTabs(listOf("ホーム", "ローカル", "みんな"), kind, { kind = it })
+        Hairline()
         FeedList(feed, Modifier.weight(1f)) { StatusCard(it, vm, openUrl) }
     }
 }
@@ -126,16 +123,14 @@ private fun NotificationsScreen(vm: AppViewModel) {
                 DropdownMenu(menu, { menu = false }) { DropdownMenuItem(text = { Text("すべて消す") }, onClick = { menu = false; confirm = true }) }
             }
         }
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!vm.mentionsOnly, { vm.chooseMentionsOnly(false) }, { Text("すべて") })
-            FilterChip(vm.mentionsOnly, { vm.chooseMentionsOnly(true) }, { Text("返信") })
-        }
+        SukhiTabs(listOf("すべて", "返信"), if (vm.mentionsOnly) 1 else 0, { vm.chooseMentionsOnly(it == 1) })
+        Hairline()
         FeedList(vm.notifications, Modifier.weight(1f), empty = "まだ通知はありません") { n -> NotificationRow(n, unread = idNewer(n.id, seenAtOpen), vm) }
     }
     if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false }, containerColor = Paper,
+        onDismissRequest = { confirm = false }, containerColor = Sheet,
         title = { Text("通知をすべて消しますか") },
-        confirmButton = { TextButton({ confirm = false; vm.clearNotifications() }) { Text("消す", color = Color(0xFFB3261E)) } },
+        confirmButton = { TextButton({ confirm = false; vm.clearNotifications() }) { Text("消す", color = Danger) } },
         dismissButton = { TextButton({ confirm = false }) { Text("やめる", color = Muted) } },
     )
 }
@@ -143,37 +138,30 @@ private fun NotificationsScreen(vm: AppViewModel) {
 @Composable
 private fun TodayScreen(vm: AppViewModel, go: (Tab) -> Unit) {
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
-    val greet = when (hour) { in 4..10 -> "おはようございます"; in 11..17 -> "こんにちは"; else -> "こんばんは" }
+    val greet = when (hour) { in 0..4 -> "夜おそくまで、おつかれさまです"; in 5..10 -> "おはようございます"; in 11..17 -> "こんにちは"; else -> "こんばんは" }
     val unread = vm.unread
+    // As web-next's きょう: a greeting, what came since last time, then where to go. No feed here.
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar("sukhi.social", null)
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
-            Text(greet, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-            vm.me?.let { EmojiText(it.name, it.emojis, color = Muted, modifier = Modifier.padding(top = 4.dp)) }
-            Spacer(Modifier.height(20.dp))
-            Text("何をしますか", color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(horizontal = Space.s4, vertical = Space.s5)) {
+            Text(greet, style = MaterialTheme.typography.headlineMedium)
+            vm.me?.let { EmojiText(it.name, it.emojis, color = Muted, modifier = Modifier.padding(top = 2.dp)) }
+            Spacer(Modifier.height(Space.s4))
+            Text("前に来てから", color = Muted, style = MaterialTheme.typography.labelMedium)
+            Text(if (unread > 0) "新しい反応が $unread 件" else "新しいものはありません", modifier = Modifier.padding(top = Space.s1))
         }
-        TodayRow(Icons.Outlined.Home, "ホーム", "投稿を読む") { go(Tab.Home) }
-        TodayRow(Icons.Outlined.Edit, "書く", "投稿を書く") { vm.compose() }
-        TodayRow(Icons.Outlined.Notifications, "通知", if (unread > 0) "新しい反応が ${unread} 件あります" else "反応してくれた人") { go(Tab.Notifications) }
-        TodayRow(Icons.Outlined.Groups, "ふたりの部屋", "二人だけで話す") { go(Tab.Rooms) }
-        TodayRow(Icons.Outlined.Search, "さがす", "ひと・ことば・タグ") { vm.push(Screen.Search) }
-        TodayRow(Icons.Outlined.BookmarkBorder, "ブックマーク", "あとで読む") { vm.push(Screen.Bookmarks) }
-        TodayRow(Icons.Outlined.StarBorder, "お気に入り", "星をつけた投稿") { vm.push(Screen.Favourites) }
-        vm.me?.let { me -> TodayRow(Icons.Outlined.Person, "プロフィール", "@${me.acct}") { vm.openProfile(me) } }
-        TodayRow(Icons.Outlined.Settings, "設定", "通知・公開範囲・ログアウト") { vm.push(Screen.Settings) }
-        Spacer(Modifier.height(24.dp))
+        SectionHead("何をしますか")
+        ChoiceRow(Icons.Outlined.Home, "ホーム", "投稿を読む", { go(Tab.Home) })
+        ChoiceRow(Icons.Outlined.Edit, "書く", "投稿を書く", { vm.compose() })
+        ChoiceRow(Icons.Outlined.Notifications, "通知", "反応してくれた人", { go(Tab.Notifications) })
+        ChoiceRow(Icons.Outlined.Groups, "ふたりの部屋", "二人だけで話す", { go(Tab.Rooms) })
+        ChoiceRow(Icons.Outlined.Search, "さがす", "ひと・ことば・タグ", { vm.push(Screen.Search) })
+        ChoiceRow(Icons.Outlined.BookmarkBorder, "ブックマーク", "あとで読む", { vm.push(Screen.Bookmarks) })
+        ChoiceRow(Icons.Outlined.StarBorder, "お気に入り", "星をつけた投稿", { vm.push(Screen.Favourites) })
+        vm.me?.let { me -> ChoiceRow(Icons.Outlined.Person, "プロフィール", "@${me.acct}", { vm.openProfile(me) }) }
+        ChoiceRow(Icons.Outlined.Settings, "設定", "通知・公開範囲・ログアウト", { vm.push(Screen.Settings) })
+        Spacer(Modifier.height(Space.s6))
     }
-}
-
-@Composable
-private fun TodayRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = Accent, modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(16.dp))
-        Column { Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text(sub, color = Muted) }
-    }
-    HorizontalDivider(color = Line, modifier = Modifier.padding(horizontal = 16.dp))
 }
 
 @Composable
@@ -184,11 +172,11 @@ private fun RoomRow(c: Conversation, click: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             EmojiText(other?.name ?: "(だれか)", other?.emojis.orEmpty(), fontWeight = if (c.unread) FontWeight.Bold else FontWeight.Normal)
-            Text(c.last_status?.let { htmlToText(it.content) }.orEmpty(), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.last_status?.let { htmlToText(it.content) }.orEmpty(), color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (c.unread) Box(Modifier.size(10.dp).background(Accent, CircleShape))
+        if (c.unread) Box(Modifier.size(10.dp).background(SukhiTheme.colors.accent, CircleShape))
     }
-    HorizontalDivider(color = Line)
+    Hairline()
 }
 
 @Composable
@@ -208,22 +196,21 @@ private fun NotificationRow(n: Notification, unread: Boolean, vm: AppViewModel) 
     Row(Modifier.fillMaxWidth().background(if (unread) Chip else Color.Transparent).clickable(onClick = open).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
         Box {
             Avatar(n.account.avatar, 40) { vm.openProfile(n.account) }
-            Icon(icon, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).size(18.dp).background(Accent, CircleShape).padding(3.dp))
+            Icon(icon, null, tint = SukhiTheme.colors.onAccent, modifier = Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(18.dp).background(Accent, CircleShape).padding(3.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Row { EmojiText(n.account.name, n.account.emojis, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false)); Text(" $what", fontWeight = FontWeight.SemiBold, maxLines = 2) }
-            n.status?.let { Text(htmlToText(it.content), color = Muted, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
-            Text(ago(n.created_at), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-            if (n.type == "follow_request") Row {
-                Button({ vm.answerFollowRequest(n, true) }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("許可") }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton({ vm.answerFollowRequest(n, false) }) { Text("断る", color = Muted) }
+            Row { EmojiText(n.account.name, n.account.emojis, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false)); Text(" $what", style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
+            n.status?.let { Text(htmlToText(it.content), color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
+            Text(ago(n.created_at), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+            if (n.type == "follow_request") Row(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                PrimaryButton("許可", { vm.answerFollowRequest(n, true) })
+                QuietButton("断る", { vm.answerFollowRequest(n, false) })
             }
         }
         IconButton({ vm.dismiss(n) }, Modifier.size(36.dp)) { Icon(Icons.Filled.Close, "消す", tint = Muted, modifier = Modifier.size(16.dp)) }
     }
-    HorizontalDivider(color = Line)
+    Hairline()
 }
 
 @Composable
@@ -231,14 +218,14 @@ private fun Login(vm: AppViewModel, openUrl: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("sukhi.social", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Accent)
-        Spacer(Modifier.height(8.dp))
+        Text("sukhi.social", style = MaterialTheme.typography.displaySmall, color = Accent)
+        Spacer(Modifier.height(Space.s2))
         Text("ブラウザでログインして、この端末に入ります", color = Muted)
         Spacer(Modifier.height(28.dp))
-        Button(enabled = !busy, onClick = {
+        PrimaryButton("ログイン", enabled = !busy, onClick = {
             busy = true
             scope.launch { vm.beginLogin()?.let(openUrl); busy = false }
-        }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("ログイン") }
-        vm.loginError?.let { Text(it, color = Color(0xFFB3261E), fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp)) }
+        })
+        vm.loginError?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = Space.s4)) }
     }
 }
