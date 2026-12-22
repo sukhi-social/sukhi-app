@@ -224,7 +224,8 @@ fn app() -> Element {
                 match login::saved_sid(&dir) {
                     Some(sid) => {
                         login::inject_cookie(&origin, &sid);
-                        Url::parse(&origin).unwrap_or_else(|_| home_url.clone())
+                        // The app opens on "today", not on a feed.
+                        Url::parse(&format!("{origin}/today")).unwrap_or_else(|_| home_url.clone())
                     }
                     None => Url::parse("about:shell-login").unwrap_or_else(|_| home_url.clone()),
                 }
@@ -285,7 +286,7 @@ fn app() -> Element {
                     let tab = active_tab(tabs, active_tab_id());
                     dioxus_core::spawn_forever(async move {
                         if login::complete(&dir, &origin, got.trim()).await {
-                            if let Ok(url) = Url::parse(&origin) {
+                            if let Ok(url) = Url::parse(&format!("{origin}/today")) {
                                 tab.navigate(Request::get(url));
                             }
                         }
