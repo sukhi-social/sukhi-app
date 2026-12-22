@@ -5,6 +5,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// The release key lives outside the repo: CI passes it in from its secrets. Without it, a local
+// release build is signed with the debug key and can't update an installed release.
+val releaseKeystore: String? = System.getenv("SUKHI_KEYSTORE")
+val buildNumber: Int? = System.getenv("SUKHI_BUILD_NUMBER")?.toInt()
+
 android {
     namespace = "social.sukhi.shell"
     compileSdk = 34
@@ -12,13 +17,24 @@ android {
         applicationId = "social.sukhi.shell"
         minSdk = 26
         targetSdk = 34
-        versionCode = 100
-        versionName = "1.0.0-kotlin"
+        // Android only updates to a higher versionCode, so every published build counts up.
+        versionCode = 100 + (buildNumber ?: 0)
+        versionName = "1.0.${buildNumber ?: 0}"
+    }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("SUKHI_KEYSTORE_PASSWORD")
+                keyAlias = "sukhi"
+                keyPassword = System.getenv("SUKHI_KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
     buildFeatures { compose = true }

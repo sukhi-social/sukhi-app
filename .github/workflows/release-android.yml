@@ -1,0 +1,46 @@
+name: Release Android
+
+on:
+  push:
+    branches:
+      - claude/compose-design
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Decode the release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SUKHI_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Build the APK
+        env:
+          SUKHI_KEYSTORE: ${{ runner.temp }}/release.jks
+          SUKHI_KEYSTORE_PASSWORD: ${{ secrets.SUKHI_KEYSTORE_PASSWORD }}
+          SUKHI_BUILD_NUMBER: ${{ github.run_number }}
+        run: ./gradlew :app:assembleRelease --no-daemon
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: 1.0.${{ github.run_number }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "sukhi-$VERSION.apk"
+          gh release create "v$VERSION" "sukhi-$VERSION.apk" \
+            --target "$GITHUB_SHA" --title "sukhi $VERSION" --generate-notes

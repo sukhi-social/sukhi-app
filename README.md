@@ -10,3 +10,12 @@ Android's own. Independent of the Blitz-based shell on the other branches.
 - Same application id (`social.sukhi.shell`) as the Blitz shell, so it installs over it.
 
 Build: `./gradlew :app:assembleDebug` (JDK 17+, Android SDK 34; set `sdk.dir` in `local.properties`).
+
+## Install and update with Obtainium
+
+In [Obtainium](https://github.com/ImranR98/Obtainium), add this app URL:
+
+    https://github.com/sukhi-social/sukhi-app
+
+Every push to this branch publishes a signed APK to GitHub Releases, and Obtainium picks it up.
+A copy built with a debug key has to be uninstalled once before the released one installs.
