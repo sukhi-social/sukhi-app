@@ -81,7 +81,8 @@ sealed interface Screen {
     data class Viewer(val media: List<Media>, val index: Int) : Screen
 }
 
-class Compose(val reply: Status? = null, val edit: Status? = null)
+/** [sharedText] and [sharedMedia]: what another app handed us through its share button. */
+class Compose(val reply: Status? = null, val edit: Status? = null, val sharedText: String? = null, val sharedMedia: List<android.net.Uri> = emptyList())
 
 class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
@@ -505,6 +506,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // composing
     fun compose(reply: Status? = null) { composing = Compose(reply = reply) }
+    /** Another app shared text or pictures with us: open a new post with them in it. */
+    fun share(text: String?, media: List<android.net.Uri>) {
+        if (!loggedIn) { toast = "ログインしてから、もう一度共有してください"; return }
+        if (text.isNullOrBlank() && media.isEmpty()) return
+        stack.removeAll { it is Screen.Viewer }
+        composing = Compose(sharedText = text?.takeIf { it.isNotBlank() }, sharedMedia = media)
+    }
     fun editStatus(s: Status) { composing = Compose(edit = s) }
 
     suspend fun upload(uri: android.net.Uri, alt: String = ""): Media {

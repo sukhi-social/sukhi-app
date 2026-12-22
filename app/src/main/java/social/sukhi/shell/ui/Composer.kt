@@ -66,7 +66,10 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
     val startVisibility = remember {
         editing?.visibility ?: reply?.visibility?.takeIf { it == "private" || it == "direct" || (it == "unlisted" && vm.defaultVisibility == "public") } ?: vm.defaultVisibility
     }
-    var text by remember { mutableStateOf(saved?.text ?: startText) }
+    // Shared from another app: a draft of a new post is kept, and what came is added after it.
+    var text by remember {
+        mutableStateOf(c.sharedText?.let { shared -> saved?.text?.trimEnd()?.takeIf { it.isNotEmpty() }?.let { "$it\n\n$shared" } ?: shared } ?: saved?.text ?: startText)
+    }
     var cw by remember { mutableStateOf(saved?.cw.orEmpty()) }
     var cwOn by remember { mutableStateOf(saved?.cwOn ?: false) }
     var visibility by remember { mutableStateOf(saved?.visibility ?: startVisibility) }
@@ -93,6 +96,18 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
             val a = Attach(u); attach.add(a)
             scope.launch { try { a.media = vm.upload(u) } catch (e: Exception) { a.error = e.message ?: "アップロードできませんでした" } }
         }
+    }
+
+    // Pictures shared from another app go up as if picked here; past the limit, the rest is left out and said so.
+    LaunchedEffect(Unit) {
+        if (c.sharedMedia.isEmpty()) return@LaunchedEffect
+        val room = (maxMedia - attach.size).coerceAtLeast(0)
+        if (poll.isNotEmpty()) { vm.toast = "投票と画像はいっしょにできないので、画像は入れませんでした"; return@LaunchedEffect }
+        c.sharedMedia.take(room).forEach { u ->
+            val a = Attach(u); attach.add(a)
+            scope.launch { try { a.media = vm.upload(u) } catch (e: Exception) { a.error = e.message ?: "アップロードできませんでした" } }
+        }
+        if (c.sharedMedia.size > room) vm.toast = "添付は${maxMedia}件までなので、${room}件だけ入れました"
     }
 
     val over = text.length + (if (cwOn) cw.length else 0) > limit

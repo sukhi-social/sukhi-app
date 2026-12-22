@@ -22,6 +22,19 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="social.sukhi.shell" android:host="callback" />
             </intent-filter>
+            <!-- The share button of other apps: words and pictures open a new post. Only pictures,
+                 since the server takes no video. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
         </activity>
         <!-- UnifiedPush: where a distributor hands us endpoints and pushes (see notify/Push.kt). -->
         <service android:name=".notify.PushReceiver" android:exported="false">

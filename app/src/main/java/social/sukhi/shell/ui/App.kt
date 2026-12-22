@@ -116,7 +116,8 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
     }
     viewer?.let { ViewerScreen(vm, it) }
     }
-    vm.composing?.let { Composer(vm, it) { vm.composing = null } }
+    // keyed, so a share that arrives while writing starts its own sheet (the one before is kept as a draft)
+    vm.composing?.let { c -> key(c) { Composer(vm, c) { vm.composing = null } } }
 }
 
 @Composable
