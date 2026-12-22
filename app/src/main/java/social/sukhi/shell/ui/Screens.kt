@@ -1,0 +1,316 @@
+package social.sukhi.shell.ui
+
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+import social.sukhi.shell.AppViewModel
+import social.sukhi.shell.Feed
+import social.sukhi.shell.Screen
+import social.sukhi.shell.data.*
+
+@Composable
+fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.statusBarsPadding().padding(horizontal = if (onBack != null) 8.dp else 16.dp, vertical = if (onBack != null) 8.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "もどる") }
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (onBack == null) Accent else Ink, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        actions()
+    }
+    HorizontalDivider(color = Line)
+}
+
+/** A feed as a column that pages itself, pulls to refresh, and shows its state at the bottom. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> FeedList(feed: Feed<T>, modifier: Modifier = Modifier, header: (LazyListScope.() -> Unit)? = null, empty: String = "まだなにもありません", row: @Composable (T) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(state, feed.items.size) {
+        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { if (it >= feed.items.size - 4) feed.more() }
+    }
+    PullToRefreshBox(isRefreshing = feed.loading && (feed.items.isEmpty() || state.firstVisibleItemIndex == 0), onRefresh = feed::refresh, modifier = modifier) {
+        LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
+            header?.invoke(this)
+            items(feed.items, key = { feed.keyOf(it) }) { row(it) }
+            item {
+                when {
+                    feed.error != null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("読み込めませんでした", color = Muted)
+                        Text(feed.error.orEmpty(), color = Muted, fontSize = 12.sp, maxLines = 2)
+                        TextButton(onClick = { if (feed.items.isEmpty()) feed.refresh() else feed.more() }) { Text("もういちど", color = Accent) }
+                    }
+                    feed.loading && feed.items.isNotEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(color = Accent, modifier = Modifier.size(24.dp)) }
+                    feed.loaded && feed.items.isEmpty() -> Text(empty, color = Muted, modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center)
+                    feed.ended && feed.items.isNotEmpty() -> Text("ここまで", color = Muted, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusFeedScreen(vm: AppViewModel, title: String, feed: Feed<Status>, openUrl: (String) -> Unit, empty: String = "まだなにもありません") {
+    LaunchedEffect(feed) { feed.ensure() }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(title, vm::pop)
+        FeedList(feed, Modifier.weight(1f), empty = empty) { StatusCard(it, vm, openUrl) }
+    }
+}
+
+@Composable
+fun ThreadScreen(vm: AppViewModel, s: Status, openUrl: (String) -> Unit) {
+    val items = remember(s.id) { mutableStateListOf(s) }
+    var focus by remember(s.id) { mutableIntStateOf(0) }
+    val state = rememberLazyListState()
+    LaunchedEffect(s.id) {
+        runCatching { vm.api.context(s.id) }.onSuccess { c ->
+            items.clear(); items.addAll(c.ancestors + s + c.descendants); focus = c.ancestors.size
+            if (focus > 0) state.scrollToItem(focus)
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("投稿", vm::pop)
+        LazyColumn(Modifier.fillMaxSize(), state = state) {
+            items(items, key = { it.id }) { x -> StatusCard(x, vm, openUrl, inThread = x.id == s.id) }
+            item { Spacer(Modifier.height(80.dp)) }
+        }
+    }
+}
+
+@Composable
+fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
+    var account by remember(start.id) { mutableStateOf(start) }
+    var rel by remember(start.id) { mutableStateOf<Relationship?>(null) }
+    var tab by rememberSaveable(start.id) { mutableIntStateOf(0) }
+    val mine = vm.me?.id == start.id
+    val feeds = remember(start.id) { listOf("posts", "all", "media").map { k -> vm.feed<Status>({ it.id }) { c -> vm.api.accountStatuses(start.id, k, c) } } }
+    LaunchedEffect(start.id) {
+        runCatching { account = vm.api.account(start.id) }
+        if (!mine) runCatching { rel = vm.api.relationship(start.id) }
+    }
+    LaunchedEffect(tab, start.id) { feeds[tab].ensure() }
+    val onLink = remember(account) { { url: String -> openUrl(url) } }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("@${account.acct}", vm::pop)
+        FeedList(feeds[tab], Modifier.weight(1f), empty = "投稿はありません", header = {
+            item {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(110.dp).background(Chip)) {
+                        if (account.header.isNotBlank()) AsyncImage(account.header, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    }
+                    Row(Modifier.padding(horizontal = 16.dp).offset(y = (-28).dp), verticalAlignment = Alignment.Bottom) {
+                        Box(Modifier.background(Paper, CircleShape).padding(3.dp)) { Avatar(account.avatar, 72) }
+                        Spacer(Modifier.weight(1f))
+                        if (!mine) {
+                            val r = rel
+                            val on = r?.following == true || r?.requested == true
+                            Button(onClick = { vm.follow(account, !on) { rel = it } }, enabled = r != null,
+                                colors = if (on) ButtonDefaults.outlinedButtonColors(containerColor = Paper, contentColor = Accent) else ButtonDefaults.buttonColors(containerColor = Accent),
+                                modifier = Modifier.padding(bottom = 4.dp)) {
+                                Text(when { r?.following == true -> "フォロー中"; r?.requested == true -> "リクエスト済み"; else -> "フォロー" })
+                            }
+                        }
+                    }
+                    Column(Modifier.padding(horizontal = 16.dp).offset(y = (-20).dp)) {
+                        EmojiText(account.name, account.emojis, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("@${account.acct}", color = Muted, fontSize = 14.sp)
+                            if (rel?.followed_by == true) Text("　フォローされています", color = Muted, fontSize = 12.sp)
+                            if (account.locked) Icon(Icons.Outlined.Lock, null, tint = Muted, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+                        }
+                        if (account.note.isNotBlank()) { Spacer(Modifier.height(8.dp)); RichBody(account.note, account.emojis, onLink) }
+                        account.fields.filter { it.name.isNotBlank() }.forEach { f ->
+                            Row(Modifier.padding(top = 6.dp)) {
+                                Text(f.name, color = Muted, fontSize = 13.sp, modifier = Modifier.width(88.dp))
+                                Box(Modifier.weight(1f)) { RichBody(f.value, account.emojis, onLink) }
+                            }
+                        }
+                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text("${account.statuses_count} 投稿", fontSize = 13.sp, color = Muted)
+                            Text("${account.following_count} フォロー", fontSize = 13.sp, color = Muted)
+                            Text("${account.followers_count} フォロワー", fontSize = 13.sp, color = Muted)
+                        }
+                    }
+                    TabRow(tab, containerColor = Paper, contentColor = Accent, modifier = Modifier.offset(y = (-8).dp)) {
+                        listOf("投稿", "返信つき", "メディア").forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) }
+                    }
+                }
+            }
+        }) { StatusCard(it, vm, openUrl) }
+    }
+}
+
+@Composable
+fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
+    var q by rememberSaveable { mutableStateOf("") }
+    var result by remember { mutableStateOf<SearchResult?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val go = {
+        if (q.isNotBlank()) { busy = true; err = null
+            scope.launch { try { result = vm.api.search(q.trim()) } catch (e: Exception) { err = e.message } finally { busy = false } } }
+    }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("さがす", vm::pop)
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(12.dp), singleLine = true, placeholder = { Text("ひと・ことば・#タグ") },
+            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go() }))
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+        err?.let { Text(it, color = Muted, modifier = Modifier.padding(16.dp)) }
+        val r = result
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (r != null) {
+                if (r.accounts.isEmpty() && r.hashtags.isEmpty() && r.statuses.isEmpty() && !busy) item { Text("見つかりませんでした", color = Muted, modifier = Modifier.padding(24.dp)) }
+                if (r.accounts.isNotEmpty()) { item { Section("ひと") }; items(r.accounts, key = { "a" + it.id }) { a -> AccountRow(a) { vm.openProfile(a) } } }
+                if (r.hashtags.isNotEmpty()) { item { Section("タグ") }; items(r.hashtags, key = { "t" + it.name }) { t ->
+                    Text("#${t.name}", Modifier.fillMaxWidth().clickable { vm.openTag(t.name) }.padding(16.dp), fontSize = 17.sp, color = Accent); HorizontalDivider(color = Line) } }
+                if (r.statuses.isNotEmpty()) { item { Section("投稿") }; items(r.statuses, key = { "s" + it.id }) { StatusCard(it, vm, openUrl) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(t: String) = Text(t, color = Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+
+@Composable
+fun AccountRow(a: Account, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(a.avatar, 44)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            EmojiText(a.name, a.emojis, fontWeight = FontWeight.Bold)
+            Text("@${a.acct}", color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    HorizontalDivider(color = Line)
+}
+
+@Composable
+fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () -> Unit) {
+    val ctx = LocalContext.current
+    var vMenu by remember { mutableStateOf(false) }
+    val names = mapOf("public" to "公開", "unlisted" to "未収載", "private" to "フォロワーのみ", "direct" to "指名した人だけ")
+    Column(Modifier.fillMaxSize()) {
+        TopBar("設定", vm::pop)
+        vm.me?.let { me ->
+            Row(Modifier.fillMaxWidth().clickable { vm.openProfile(me) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(me.avatar, 48); Spacer(Modifier.width(12.dp))
+                Column { EmojiText(me.name, me.emojis, fontWeight = FontWeight.Bold); Text("@${me.acct}", color = Muted, fontSize = 13.sp) }
+            }
+            HorizontalDivider(color = Line)
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text("通知をとどける", fontSize = 17.sp); Text("アプリを閉じていても15分ごとに確かめます", color = Muted, fontSize = 13.sp) }
+            Switch(vm.notifyEnabled, { on -> vm.chooseNotify(on); if (on) askNotify() })
+        }
+        HorizontalDivider(color = Line)
+        Box {
+            Row(Modifier.fillMaxWidth().clickable { vMenu = true }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("投稿の公開範囲", fontSize = 17.sp); Text(names[vm.defaultVisibility] ?: vm.defaultVisibility, color = Muted, fontSize = 13.sp) }
+            }
+            DropdownMenu(vMenu, { vMenu = false }) { names.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { vm.chooseVisibility(k); vMenu = false }) } }
+        }
+        HorizontalDivider(color = Line)
+        Text("アカウントの設定をブラウザで開く", Modifier.fillMaxWidth().clickable { openUrl("$ORIGIN/settings/profile") }.padding(16.dp), fontSize = 17.sp)
+        HorizontalDivider(color = Line)
+        Text("ログアウト", Modifier.fillMaxWidth().clickable { vm.logout() }.padding(16.dp), fontSize = 17.sp, color = Color(0xFFB3261E))
+        HorizontalDivider(color = Line)
+        val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
+        Text("sukhi $v", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ViewerScreen(vm: AppViewModel, v: Screen.Viewer) {
+    val pager = rememberPagerState(v.index.coerceIn(0, (v.media.size - 1).coerceAtLeast(0))) { v.media.size }
+    var zoomed by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed) { page ->
+            val m = v.media[page]
+            when (m.type) {
+                "video", "gifv", "audio" -> VideoPage(m, active = pager.currentPage == page)
+                else -> ZoomImage(m) { zoomed = it }
+            }
+        }
+        IconButton(vm::pop, Modifier.statusBarsPadding().padding(8.dp).background(Color(0x66000000), CircleShape)) { Icon(Icons.Filled.Close, "閉じる", tint = Color.White) }
+        val m = v.media.getOrNull(pager.currentPage)
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) {
+            if (v.media.size > 1) Text("${pager.currentPage + 1} / ${v.media.size}", color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+            if (!m?.description.isNullOrBlank()) Text(m?.description.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp).background(Color(0x88000000), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(8.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ZoomImage(m: Media, onZoom: (Boolean) -> Unit) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var off by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val tf = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 6f)
+        off = if (scale <= 1f) androidx.compose.ui.geometry.Offset.Zero else off + pan
+        onZoom(scale > 1.01f)
+    }
+    AsyncImage(m.url.ifBlank { m.preview_url }, m.description, contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize().transformable(tf, canPan = { scale > 1f })
+            .graphicsLayer(scaleX = scale, scaleY = scale, translationX = off.x, translationY = off.y))
+}
+
+@Composable
+private fun VideoPage(m: Media, active: Boolean) {
+    val ctx = LocalContext.current
+    val player = remember(m.id) {
+        ExoPlayer.Builder(ctx).build().apply {
+            setMediaItem(MediaItem.fromUri(m.url)); prepare()
+            if (m.type == "gifv") { repeatMode = Player.REPEAT_MODE_ONE; volume = 0f }
+        }
+    }
+    LaunchedEffect(active) { player.playWhenReady = active }
+    DisposableEffect(player) { onDispose { player.release() } }
+    AndroidView({ PlayerView(it).apply { this.player = player; useController = m.type != "gifv"; if (m.type == "audio") controllerShowTimeoutMs = 0 } }, Modifier.fillMaxSize())
+}

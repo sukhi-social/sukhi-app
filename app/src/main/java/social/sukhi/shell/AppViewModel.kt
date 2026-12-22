@@ -3,38 +3,49 @@ package social.sukhi.shell
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import social.sukhi.shell.data.*
+import social.sukhi.shell.notify.Poller
 
 /** One scrolling list: loads a page, appends the next on demand, keeps the error. */
-class Feed<T>(private val scope: kotlinx.coroutines.CoroutineScope, private val idOf: (T) -> String, private val fetch: suspend (String?) -> List<T>) {
+class Feed<T>(private val scope: CoroutineScope, private val idOf: (T) -> String, private val fetch: suspend (String?) -> Page<T>) {
     val items = mutableStateListOf<T>()
     fun keyOf(t: T): String = idOf(t)
     var loading by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var ended by mutableStateOf(false); private set
+    var loaded by mutableStateOf(false); private set
+    private var cursor: String? = null
+    var onRefreshed: (() -> Unit)? = null
 
     fun refresh() = run(reset = true)
     fun more() { if (!ended && !loading && items.isNotEmpty()) run(reset = false) }
+    fun ensure() { if (!loaded && !loading) refresh() }
+    fun clear() { items.clear(); loaded = false; ended = false; cursor = null }
 
     private fun run(reset: Boolean) {
         if (loading) return
         loading = true; error = null
         scope.launch {
             try {
-                val page = fetch(if (reset) null else items.lastOrNull()?.let(idOf))
+                val page = fetch(if (reset) null else cursor)
                 if (reset) { items.clear(); ended = false }
                 // A server that ignores max_id sends the same page again: only take what is new,
                 // and stop when nothing is.
                 val seen = items.mapTo(HashSet(), idOf)
-                val fresh = page.filter { seen.add(idOf(it)) }
-                if (fresh.isEmpty()) ended = true
+                val fresh = page.items.filter { seen.add(idOf(it)) }
+                if (fresh.isEmpty() || page.next == null) ended = true
+                cursor = page.next
                 items.addAll(fresh)
+                loaded = true
+                if (reset) onRefreshed?.invoke()
             } catch (e: Exception) {
                 error = e.message ?: e.javaClass.simpleName
             } finally { loading = false }
@@ -45,30 +56,78 @@ class Feed<T>(private val scope: kotlinx.coroutines.CoroutineScope, private val 
         val i = items.indexOfFirst(match)
         if (i >= 0) items[i] = with(items[i])
     }
+    fun remove(match: (T) -> Boolean) { items.removeAll(match) }
 }
 
-class AppViewModel(app: Application) : AndroidViewModel(app) {
+sealed interface Screen {
+    data class Thread(val status: Status) : Screen
+    data class Profile(val account: Account) : Screen
+    data class Tag(val name: String) : Screen
+    data object Search : Screen
+    data object Bookmarks : Screen
+    data object Favourites : Screen
+    data object Settings : Screen
+    data class Viewer(val media: List<Media>, val index: Int) : Screen
+}
+
+class Compose(val reply: Status? = null, val edit: Status? = null)
+
+class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
     val api = Api(store)
 
     var loggedIn by mutableStateOf(api.loggedIn); private set
     var me by mutableStateOf<Account?>(null); private set
     var loginError by mutableStateOf<String?>(null)
+    var limits by mutableStateOf(Limits()); private set
+    var toast by mutableStateOf<String?>(null)
 
-    val home = Feed<Status>(viewModelScope, { it.id }) { api.home(it) }
-    val notifications = Feed<Notification>(viewModelScope, { it.id }) { api.notifications(it) }
-    val rooms = Feed<Conversation>(viewModelScope, { it.id }) { api.conversations(it) }
+    fun <T> feed(idOf: (T) -> String, fetch: suspend (String?) -> Page<T>) = Feed(viewModelScope, idOf, fetch)
 
-    var thread by mutableStateOf<Status?>(null)
-    val threadItems = mutableStateListOf<Status>()
-    var composing by mutableStateOf<Pair<Boolean, Status?>?>(null) // (open, replyTo)
+    val home = feed<Status>({ it.id }) { api.home(it) }
+    val local = feed<Status>({ it.id }) { api.publicTimeline(true, it) }
+    val federated = feed<Status>({ it.id }) { api.publicTimeline(false, it) }
+    var mentionsOnly by mutableStateOf(false)
+    val notifications = feed<Notification>({ it.id }) { api.notifications(mentionsOnly, it) }
+    val rooms = feed<Conversation>({ it.id }) { api.conversations(it) }
 
-    init { if (loggedIn) onLoggedIn() }
+    /** Newest notification the person has seen; anything above it is unread. */
+    var seenNotif by mutableStateOf(store.seenNotif); private set
+    val unread: Int get() = notifications.items.count { idNewer(it.id, seenNotif) }
+
+    val stack = mutableStateListOf<Screen>()
+    var composing by mutableStateOf<Compose?>(null)
+
+    /** Fresh copies of statuses we changed (fav, vote, edit), shown until a list is reloaded. */
+    private val patches = mutableStateMapOf<String, Status>()
+    fun patched(s: Status): Status = patches[s.id] ?: s
+    private val deleted = mutableStateMapOf<String, Boolean>()
+    fun isDeleted(s: Status) = deleted[s.id] == true
+
+    var notifyEnabled by mutableStateOf(store.notifyEnabled); private set
+    var defaultVisibility by mutableStateOf(store.defaultVisibility); private set
+
+    init {
+        listOf(home, local, federated).forEach { it.onRefreshed = { patches.clear() } }
+        if (loggedIn) onLoggedIn()
+    }
 
     private fun onLoggedIn() {
         loggedIn = true
         viewModelScope.launch { runCatching { me = api.me() }.onFailure { if ((it as? ApiException)?.code == 401) logout() } }
+        viewModelScope.launch { limits = api.limits() }
         home.refresh(); notifications.refresh(); rooms.refresh()
+        Poller.schedule(app, notifyEnabled)
+    }
+
+    /** Called when the app comes back to the front. */
+    fun resumed() {
+        if (loggedIn && !notifications.loading) notifications.refresh()
+    }
+
+    fun markNotificationsSeen() {
+        val top = notifications.items.firstOrNull()?.id ?: return
+        if (idNewer(top, seenNotif)) { seenNotif = top; store.seenNotif = top }
     }
 
     /** Start the browser login; returns the URL to open. */
@@ -87,35 +146,81 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun logout() { store.logout(); loggedIn = false; me = null; home.items.clear(); notifications.items.clear(); rooms.items.clear() }
-
-    private fun updated(s: Status) {
-        home.replace({ it.id == s.id || it.reblog?.id == s.id }) { old -> if (old.reblog?.id == s.id) old.copy(reblog = s) else s }
-        val i = threadItems.indexOfFirst { it.id == s.id }
-        if (i >= 0) threadItems[i] = s
+    fun logout() {
+        Poller.schedule(app, false)
+        store.logout(); loggedIn = false; me = null; seenNotif = null
+        listOf(home, local, federated, notifications, rooms).forEach { it.clear() }
+        stack.clear(); patches.clear(); composing = null
     }
 
+    // navigation
+    fun push(s: Screen) { if (stack.lastOrNull() != s) stack.add(s) }
+    fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    fun openThread(s: Status) = push(Screen.Thread(s))
+    fun openProfile(a: Account) = push(Screen.Profile(a))
+    fun openProfileById(id: String) = viewModelScope.launch {
+        runCatching { api.account(id) }.onSuccess { openProfile(it) }.onFailure { toast = "開けませんでした" }
+    }
+    fun openTag(name: String) = push(Screen.Tag(name.removePrefix("#")))
+
+    // status actions
+    private fun updated(s: Status) { patches[s.id] = s }
+
     fun toggle(s: Status, what: String) = viewModelScope.launch {
-        runCatching {
+        try {
             updated(when (what) {
                 "fav" -> api.favourite(s.id, !s.favourited)
                 "boost" -> api.reblog(s.id, !s.reblogged)
                 else -> api.bookmark(s.id, !s.bookmarked)
             })
-        }
+        } catch (e: Exception) { toast = e.message ?: "うまくいきませんでした" }
     }
 
-    fun openThread(s: Status) {
-        thread = s
-        threadItems.clear(); threadItems.add(s)
-        viewModelScope.launch {
-            runCatching { api.context(s.id) }.onSuccess { c ->
-                threadItems.clear(); threadItems.addAll(c.ancestors + s + c.descendants)
-            }
-        }
+    fun vote(s: Status, poll: Poll, choices: List<Int>) = viewModelScope.launch {
+        try { updated(s.copy(poll = api.vote(poll.id, choices))) } catch (e: Exception) { toast = e.message ?: "投票できませんでした" }
     }
 
-    fun send(text: String, replyTo: Status?, onDone: (String?) -> Unit) = viewModelScope.launch {
-        try { api.post(text, replyTo = replyTo?.id); home.refresh(); onDone(null) } catch (e: Exception) { onDone(e.message ?: "送れませんでした") }
+    fun delete(s: Status) = viewModelScope.launch {
+        try { api.delete(s.id); deleted[s.id] = true; toast = "消しました" } catch (e: Exception) { toast = e.message ?: "消せませんでした" }
+    }
+
+    fun follow(a: Account, on: Boolean, done: (Relationship) -> Unit) = viewModelScope.launch {
+        try { done(api.follow(a.id, on)) } catch (e: Exception) { toast = e.message ?: "うまくいきませんでした" }
+    }
+
+    fun answerFollowRequest(n: Notification, accept: Boolean) = viewModelScope.launch {
+        try { api.answerFollowRequest(n.account.id, accept); notifications.remove { it.id == n.id } } catch (e: Exception) { toast = e.message }
+    }
+
+    fun dismiss(n: Notification) = viewModelScope.launch {
+        try { api.dismiss(n.id); notifications.remove { it.id == n.id } } catch (e: Exception) { toast = e.message }
+    }
+
+    fun clearNotifications() = viewModelScope.launch {
+        try { api.clearNotifications(); notifications.clear() } catch (e: Exception) { toast = e.message }
+    }
+
+    fun chooseMentionsOnly(on: Boolean) { if (mentionsOnly != on) { mentionsOnly = on; notifications.clear(); notifications.refresh() } }
+
+    fun chooseNotify(on: Boolean) { notifyEnabled = on; store.notifyEnabled = on; Poller.schedule(app, on) }
+    fun chooseVisibility(v: String) { defaultVisibility = v; store.defaultVisibility = v }
+
+    // composing
+    fun compose(reply: Status? = null) { composing = Compose(reply = reply) }
+    fun editStatus(s: Status) { composing = Compose(edit = s) }
+
+    suspend fun upload(uri: android.net.Uri, alt: String = ""): Media {
+        val r = app.contentResolver
+        val mime = r.getType(uri) ?: "application/octet-stream"
+        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { r.openInputStream(uri)?.use { it.readBytes() } ?: error("読めませんでした") }
+        return api.upload(name, mime, bytes, alt)
+    }
+
+    fun send(d: Api.Draft, key: String, editing: Status?, onDone: (String?) -> Unit) = viewModelScope.launch {
+        try {
+            if (editing != null) updated(api.edit(editing.id, d)) else { api.post(d, key); home.refresh() }
+            onDone(null)
+        } catch (e: Exception) { onDone(e.message ?: "送れませんでした") }
     }
 }

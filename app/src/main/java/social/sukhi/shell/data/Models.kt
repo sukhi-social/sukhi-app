@@ -6,6 +6,52 @@ import kotlinx.serialization.Serializable
 data class Emoji(val shortcode: String, val url: String = "")
 
 @Serializable
+data class Field(val name: String = "", val value: String = "")
+
+@Serializable
+data class Mention(val id: String = "", val username: String = "", val acct: String = "", val url: String = "")
+
+@Serializable
+data class Tag(val name: String, val url: String = "")
+
+@Serializable
+data class PollOption(val title: String = "", val votes_count: Int? = null)
+
+@Serializable
+data class Poll(
+    val id: String,
+    val expires_at: String? = null,
+    val expired: Boolean = false,
+    val multiple: Boolean = false,
+    val votes_count: Int = 0,
+    val voters_count: Int? = null,
+    val voted: Boolean = false,
+    val own_votes: List<Int> = emptyList(),
+    val options: List<PollOption> = emptyList(),
+    val emojis: List<Emoji> = emptyList(),
+)
+
+@Serializable
+data class Relationship(
+    val id: String,
+    val following: Boolean = false,
+    val followed_by: Boolean = false,
+    val requested: Boolean = false,
+    val blocking: Boolean = false,
+    val muting: Boolean = false,
+)
+
+@Serializable
+data class SearchResult(
+    val accounts: List<Account> = emptyList(),
+    val statuses: List<Status> = emptyList(),
+    val hashtags: List<Tag> = emptyList(),
+)
+
+@Serializable
+data class StatusSource(val text: String = "", val spoiler_text: String = "")
+
+@Serializable
 data class Account(
     val id: String,
     val username: String = "",
@@ -15,6 +61,13 @@ data class Account(
     val url: String = "",
     val note: String = "",
     val emojis: List<Emoji> = emptyList(),
+    val header: String = "",
+    val locked: Boolean = false,
+    val bot: Boolean = false,
+    val followers_count: Int = 0,
+    val following_count: Int = 0,
+    val statuses_count: Int = 0,
+    val fields: List<Field> = emptyList(),
 ) {
     val name: String get() = display_name.ifBlank { username }
 }
@@ -57,6 +110,11 @@ data class Status(
     val favourited: Boolean = false,
     val reblogged: Boolean = false,
     val bookmarked: Boolean = false,
+    val emojis: List<Emoji> = emptyList(),
+    val mentions: List<Mention> = emptyList(),
+    val tags: List<Tag> = emptyList(),
+    val poll: Poll? = null,
+    val edited_at: String? = null,
 )
 
 @Serializable

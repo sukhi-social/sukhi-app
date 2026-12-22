@@ -1,12 +1,20 @@
 package social.sukhi.shell.data
 
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 const val ORIGIN = "https://sukhi.social"
 const val REDIRECT = "social.sukhi.shell://callback"
@@ -18,31 +26,75 @@ class ApiException(val code: Int, msg: String) : Exception(msg)
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+/** One page of a list, and the cursor for the next (null at the end). */
+class Page<T>(val items: List<T>, val next: String?)
+
+class FilePart(val name: String, val mime: String, val bytes: ByteArray)
+
+class Limits(val chars: Int = 500, val media: Int = 4)
+
+private class Resp(val body: String, val link: String?)
+
+private val nextRe = Regex("""<[^>]*[?&]max_id=([^&>]+)[^>]*>;\s*rel="next"""")
+
 /** Plain Mastodon-compatible client for sukhi.social's gateway. */
 class Api(private val store: Store) {
-    private suspend fun call(method: String, path: String, form: Map<String, String> = emptyMap(), auth: Boolean = true): String =
-        withContext(Dispatchers.IO) {
-            val c = URL(ORIGIN + path).openConnection() as HttpURLConnection
-            try {
-                c.requestMethod = method
-                c.connectTimeout = 15_000
-                c.readTimeout = 20_000
-                c.setRequestProperty("Accept", "application/json")
-                c.setRequestProperty("User-Agent", "sukhi-android/1")
-                if (auth) store.token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
-                if (form.isNotEmpty() || method == "POST") {
-                    c.doOutput = true
+    private suspend fun raw(
+        method: String, path: String, form: List<Pair<String, String>> = emptyList(),
+        file: FilePart? = null, auth: Boolean = true, idem: String? = null,
+    ): Resp = withContext(Dispatchers.IO) {
+        val c = URL(ORIGIN + path).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 15_000
+            c.readTimeout = if (file != null) 120_000 else 20_000
+            c.setRequestProperty("Accept", "application/json")
+            c.setRequestProperty("User-Agent", "sukhi-android/1")
+            if (auth) store.token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            idem?.let { c.setRequestProperty("Idempotency-Key", it) }
+            if (method == "POST" || method == "PUT") {
+                c.doOutput = true
+                if (file != null) {
+                    val b = "----sukhi" + UUID.randomUUID().toString().replace("-", "")
+                    c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$b")
+                    val out = ByteArrayOutputStream()
+                    fun w(s: String) = out.write(s.toByteArray())
+                    form.forEach { (k, v) -> w("--$b\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n") }
+                    w("--$b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"${file.name.replace("\"", "")}\"\r\nContent-Type: ${file.mime}\r\n\r\n")
+                    out.write(file.bytes); w("\r\n--$b--\r\n")
+                    val bytes = out.toByteArray()
+                    c.setFixedLengthStreamingMode(bytes.size)
+                    c.outputStream.use { it.write(bytes) }
+                } else {
                     c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                    c.outputStream.use { it.write(form.entries.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }.toByteArray()) }
+                    c.outputStream.use { it.write(form.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }.toByteArray()) }
                 }
-                val code = c.responseCode
-                val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
-                if (code !in 200..299) throw ApiException(code, text.take(200))
-                text
-            } finally {
-                c.disconnect()
             }
+            val code = c.responseCode
+            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+            if (code !in 200..299) throw ApiException(code, errorText(text))
+            Resp(text, c.getHeaderField("Link"))
+        } finally {
+            c.disconnect()
         }
+    }
+
+    private fun errorText(body: String): String =
+        runCatching { json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: body.take(200)
+
+    private suspend fun call(method: String, path: String, form: Map<String, String>, auth: Boolean = true): String =
+        raw(method, path, form.toList(), auth = auth).body
+
+    private suspend fun <T> one(ser: KSerializer<T>, method: String, path: String, form: List<Pair<String, String>> = emptyList(), idem: String? = null): T =
+        json.decodeFromString(ser, raw(method, path, form, idem = idem).body)
+
+    private suspend fun <T> page(ser: KSerializer<T>, path: String, cursor: String?, extra: String = "", idOf: (T) -> String): Page<T> {
+        val sep = if ('?' in path) "&" else "?"
+        val r = raw("GET", path + sep + "limit=20" + (cursor?.let { "&max_id=${enc(it)}" } ?: "") + extra)
+        val items = json.decodeFromString(ListSerializer(ser), r.body)
+        val next = if (r.link != null) nextRe.find(r.link)?.groupValues?.get(1) else items.lastOrNull()?.let(idOf)
+        return Page(items, next)
+    }
 
     val loggedIn get() = store.token != null
 
@@ -70,34 +122,82 @@ class Api(private val store: Store) {
         store.token = t.access_token
     }
 
-    suspend fun me(): Account = json.decodeFromString(Account.serializer(), call("GET", "/api/v1/accounts/verify_credentials"))
+    suspend fun me(): Account = one(Account.serializer(), "GET", "/api/v1/accounts/verify_credentials")
 
-    private fun page(path: String, maxId: String?, extra: String = ""): String =
-        path + "?limit=20" + (maxId?.let { "&max_id=${enc(it)}" } ?: "") + extra
+    /** Server limits; the defaults stand when the instance doesn't say. */
+    suspend fun limits(): Limits = runCatching {
+        val o = json.parseToJsonElement(raw("GET", "/api/v2/instance").body).jsonObject["configuration"]?.jsonObject
+        Limits(
+            chars = o?.get("statuses")?.jsonObject?.get("max_characters")?.jsonPrimitive?.intOrNull ?: 500,
+            media = o?.get("statuses")?.jsonObject?.get("max_media_attachments")?.jsonPrimitive?.intOrNull ?: 4,
+        )
+    }.getOrDefault(Limits())
 
-    suspend fun home(maxId: String? = null): List<Status> =
-        json.decodeFromString(ListSerializer(Status.serializer()), call("GET", page("/api/v1/timelines/home", maxId)))
+    // timelines
+    suspend fun home(c: String?) = page(Status.serializer(), "/api/v1/timelines/home", c) { it.id }
+    suspend fun publicTimeline(local: Boolean, c: String?) = page(Status.serializer(), "/api/v1/timelines/public", c, if (local) "&local=true" else "") { it.id }
+    suspend fun tagTimeline(tag: String, c: String?) = page(Status.serializer(), "/api/v1/timelines/tag/${enc(tag)}", c) { it.id }
+    suspend fun bookmarks(c: String?) = page(Status.serializer(), "/api/v1/bookmarks", c) { it.id }
+    suspend fun favourites(c: String?) = page(Status.serializer(), "/api/v1/favourites", c) { it.id }
+    suspend fun accountStatuses(id: String, kind: String, c: String?) = page(Status.serializer(), "/api/v1/accounts/$id/statuses", c,
+        when (kind) { "posts" -> "&exclude_replies=true"; "media" -> "&only_media=true"; else -> "" }) { it.id }
+    suspend fun notifications(mentionsOnly: Boolean, c: String?) = page(Notification.serializer(), "/api/v1/notifications", c,
+        if (mentionsOnly) "&types[]=mention" else "") { it.id }
+    suspend fun notificationsSince(sinceId: String?): List<Notification> =
+        json.decodeFromString(ListSerializer(Notification.serializer()), raw("GET", "/api/v1/notifications?limit=30" + (sinceId?.let { "&since_id=${enc(it)}" } ?: "")).body)
+    suspend fun conversations(c: String?) = page(Conversation.serializer(), "/api/v1/conversations", c) { it.id }
 
-    suspend fun notifications(maxId: String? = null): List<Notification> =
-        json.decodeFromString(ListSerializer(Notification.serializer()), call("GET", page("/api/v1/notifications", maxId)))
+    suspend fun context(id: String): StatusContext = one(StatusContext.serializer(), "GET", "/api/v1/statuses/$id/context")
+    suspend fun status(id: String): Status = one(Status.serializer(), "GET", "/api/v1/statuses/$id")
 
-    suspend fun conversations(maxId: String? = null): List<Conversation> =
-        json.decodeFromString(ListSerializer(Conversation.serializer()), call("GET", page("/api/v1/conversations", maxId)))
+    // notifications
+    suspend fun dismiss(id: String) { raw("POST", "/api/v1/notifications/${enc(id)}/dismiss") }
+    suspend fun clearNotifications() { raw("POST", "/api/v1/notifications/clear") }
+    suspend fun answerFollowRequest(accountId: String, accept: Boolean) {
+        raw("POST", "/api/v1/follow_requests/$accountId/" + if (accept) "authorize" else "reject")
+    }
 
-    suspend fun context(id: String): StatusContext =
-        json.decodeFromString(StatusContext.serializer(), call("GET", "/api/v1/statuses/$id/context"))
+    // accounts
+    suspend fun account(id: String): Account = one(Account.serializer(), "GET", "/api/v1/accounts/$id")
+    suspend fun lookup(acct: String): Account = one(Account.serializer(), "GET", "/api/v1/accounts/lookup?acct=${enc(acct)}")
+    suspend fun relationship(id: String): Relationship? =
+        json.decodeFromString(ListSerializer(Relationship.serializer()), raw("GET", "/api/v1/accounts/relationships?id[]=$id").body).firstOrNull()
+    suspend fun follow(id: String, on: Boolean): Relationship = one(Relationship.serializer(), "POST", "/api/v1/accounts/$id/" + if (on) "follow" else "unfollow")
 
-    suspend fun status(id: String): Status = json.decodeFromString(Status.serializer(), call("GET", "/api/v1/statuses/$id"))
+    suspend fun search(q: String): SearchResult = one(SearchResult.serializer(), "GET", "/api/v2/search?q=${enc(q)}&resolve=true&limit=10")
 
-    private suspend fun act(id: String, verb: String): Status =
-        json.decodeFromString(Status.serializer(), call("POST", "/api/v1/statuses/$id/$verb"))
+    // status actions
+    private suspend fun act(id: String, verb: String): Status = one(Status.serializer(), "POST", "/api/v1/statuses/$id/$verb")
     suspend fun favourite(id: String, on: Boolean) = act(id, if (on) "favourite" else "unfavourite")
     suspend fun reblog(id: String, on: Boolean) = act(id, if (on) "reblog" else "unreblog")
     suspend fun bookmark(id: String, on: Boolean) = act(id, if (on) "bookmark" else "unbookmark")
+    suspend fun vote(pollId: String, choices: List<Int>): Poll =
+        one(Poll.serializer(), "POST", "/api/v1/polls/$pollId/votes", choices.map { "choices[]" to "$it" })
+    suspend fun delete(id: String) { raw("DELETE", "/api/v1/statuses/$id") }
+    suspend fun source(id: String): StatusSource = one(StatusSource.serializer(), "GET", "/api/v1/statuses/$id/source")
 
-    suspend fun post(text: String, visibility: String = "public", replyTo: String? = null): Status {
-        val form = mutableMapOf("status" to text, "visibility" to visibility)
-        replyTo?.let { form["in_reply_to_id"] = it }
-        return json.decodeFromString(Status.serializer(), call("POST", "/api/v1/statuses", form))
+    class Draft(
+        val text: String, val visibility: String, val replyTo: String? = null, val cw: String = "", val sensitive: Boolean = false,
+        val mediaIds: List<String> = emptyList(), val pollOptions: List<String> = emptyList(), val pollMultiple: Boolean = false, val pollExpiresIn: Int = 86400,
+    )
+
+    private fun form(d: Draft): List<Pair<String, String>> = buildList {
+        add("status" to d.text); add("visibility" to d.visibility)
+        d.replyTo?.let { add("in_reply_to_id" to it) }
+        if (d.cw.isNotBlank()) add("spoiler_text" to d.cw)
+        if (d.sensitive) add("sensitive" to "true")
+        d.mediaIds.forEach { add("media_ids[]" to it) }
+        if (d.pollOptions.size >= 2) {
+            d.pollOptions.forEach { add("poll[options][]" to it) }
+            add("poll[expires_in]" to "${d.pollExpiresIn}"); if (d.pollMultiple) add("poll[multiple]" to "true")
+        }
     }
+
+    suspend fun post(d: Draft, key: String): Status = one(Status.serializer(), "POST", "/api/v1/statuses", form(d), idem = key)
+    suspend fun edit(id: String, d: Draft): Status = one(Status.serializer(), "PUT", "/api/v1/statuses/$id", form(d).filter { it.first != "visibility" && it.first != "in_reply_to_id" })
+
+    suspend fun describe(mediaId: String, text: String) { raw("PUT", "/api/v1/media/$mediaId", listOf("description" to text)) }
+
+    suspend fun upload(name: String, mime: String, bytes: ByteArray, description: String = ""): Media =
+        json.decodeFromString(Media.serializer(), raw("POST", "/api/v2/media", if (description.isBlank()) emptyList() else listOf("description" to description), file = FilePart(name, mime, bytes)).body)
 }

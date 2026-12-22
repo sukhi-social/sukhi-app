@@ -1,0 +1,182 @@
+package social.sukhi.shell.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import java.util.UUID
+import kotlinx.coroutines.launch
+import social.sukhi.shell.AppViewModel
+import social.sukhi.shell.Compose
+import social.sukhi.shell.data.*
+
+private class Attach(val uri: Uri?, media: Media? = null) {
+    var media by mutableStateOf(media)
+    var error by mutableStateOf<String?>(null)
+    var alt by mutableStateOf(media?.description.orEmpty())
+    val uploading get() = media == null && error == null
+}
+
+private val visibilities = listOf(
+    Triple("public", "公開", Icons.Outlined.Public),
+    Triple("unlisted", "未収載", Icons.Outlined.LockOpen),
+    Triple("private", "フォロワーのみ", Icons.Outlined.Lock),
+    Triple("direct", "指名した人だけ", Icons.Outlined.Mail),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
+    val reply = c.reply; val editing = c.edit
+    val scope = rememberCoroutineScope()
+    val key = remember { UUID.randomUUID().toString() }
+    var text by remember {
+        mutableStateOf(
+            when {
+                reply != null -> (listOf(reply.account.acct) + reply.mentions.map { it.acct }).distinct()
+                    .filter { it != vm.me?.acct && it != vm.me?.username }.joinToString(" ") { "@$it" }.let { if (it.isBlank()) "" else "$it " }
+                else -> ""
+            }
+        )
+    }
+    var cw by remember { mutableStateOf("") }
+    var cwOn by remember { mutableStateOf(false) }
+    var visibility by remember {
+        mutableStateOf(
+            editing?.visibility ?: reply?.visibility?.takeIf { it == "private" || it == "direct" || (it == "unlisted" && vm.defaultVisibility == "public") } ?: vm.defaultVisibility
+        )
+    }
+    var sensitive by remember { mutableStateOf(editing?.sensitive ?: false) }
+    val attach = remember { mutableStateListOf<Attach>().also { l -> editing?.media_attachments?.forEach { l.add(Attach(null, it)) } } }
+    val poll = remember { mutableStateListOf<String>() }
+    var pollMultiple by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var altFor by remember { mutableStateOf<Attach?>(null) }
+    var vMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(editing?.id) {
+        if (editing != null) runCatching { vm.api.source(editing.id) }.onSuccess { text = it.text; cw = it.spoiler_text; cwOn = it.spoiler_text.isNotBlank() }
+            .onFailure { text = htmlToText(editing.content) }
+    }
+
+    val limit = vm.limits.chars
+    val maxMedia = vm.limits.media
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        uris.take((maxMedia - attach.size).coerceAtLeast(0)).forEach { u ->
+            val a = Attach(u); attach.add(a)
+            scope.launch { try { a.media = vm.upload(u) } catch (e: Exception) { a.error = e.message ?: "アップロードできませんでした" } }
+        }
+    }
+
+    val over = text.length + (if (cwOn) cw.length else 0) > limit
+    val ready = attach.none { it.uploading } && attach.none { it.error != null }
+    val hasContent = text.isNotBlank() || attach.isNotEmpty()
+    val pollOk = poll.isEmpty() || poll.count { it.isNotBlank() } >= 2
+
+    ModalBottomSheet(onDismissRequest = close, containerColor = Paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
+            reply?.let { Text("${it.account.name} に返信", color = Muted, fontSize = 13.sp) }
+            if (editing != null) Text("投稿を編集", color = Muted, fontSize = 13.sp)
+            if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true, placeholder = { Text("注意書き(CW)") })
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 130.dp), placeholder = { Text("いまどうしてる？") })
+
+            if (attach.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(attach) { a ->
+                    Box(Modifier.size(84.dp).clip(RoundedCornerShape(10.dp)).background(Chip).clickable(enabled = a.media != null) { altFor = a }) {
+                        AsyncImage(a.uri ?: a.media?.preview_url ?: a.media?.url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        when {
+                            a.uploading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = Accent, strokeWidth = 2.dp)
+                            a.error != null -> Text("失敗", color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xAAB3261E)).padding(4.dp), fontSize = 12.sp)
+                            a.alt.isBlank() -> Text("ALT +", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+                            else -> Text("ALT", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+                        }
+                        if (editing == null || a.uri != null) IconButton({ attach.remove(a) }, Modifier.align(Alignment.TopEnd).size(28.dp)) {
+                            Icon(Icons.Filled.Close, "外す", tint = Color.White, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(3.dp))
+                        }
+                    }
+                }
+            }
+            attach.firstOrNull { it.error != null }?.let { Text(it.error!!, color = Color(0xFFB3261E), fontSize = 13.sp) }
+
+            if (poll.isNotEmpty() && editing == null) Column(Modifier.padding(top = 8.dp)) {
+                poll.forEachIndexed { i, o ->
+                    OutlinedTextField(o, { poll[i] = it }, Modifier.fillMaxWidth().padding(vertical = 2.dp), singleLine = true, placeholder = { Text("選択肢 ${i + 1}") },
+                        trailingIcon = { if (poll.size > 2) IconButton({ poll.removeAt(i) }) { Icon(Icons.Filled.Close, "消す") } })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (poll.size < 4) TextButton({ poll.add("") }) { Text("選択肢を足す", color = Accent) }
+                    Spacer(Modifier.weight(1f)); Text("複数選べる", color = Muted, fontSize = 13.sp); Switch(pollMultiple, { pollMultiple = it })
+                }
+            }
+
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (editing == null || true) IconButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = attach.size < maxMedia && poll.isEmpty() && editing == null) {
+                    Icon(Icons.Outlined.Image, "画像や動画", tint = Accent)
+                }
+                IconButton({ if (poll.isEmpty()) { poll.addAll(listOf("", "")) } else poll.clear() }, enabled = attach.isEmpty() && editing == null) { Icon(Icons.Outlined.Poll, "投票", tint = Accent) }
+                IconButton({ cwOn = !cwOn }) { Icon(Icons.Outlined.WarningAmber, "注意書き", tint = if (cwOn) Accent else Muted) }
+                if (attach.isNotEmpty()) IconButton({ sensitive = !sensitive }) { Icon(if (sensitive) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "センシティブ", tint = if (sensitive) Accent else Muted) }
+                Box {
+                    val cur = visibilities.first { it.first == visibility }
+                    TextButton({ vMenu = true }, enabled = editing == null) { Icon(cur.third, null, tint = Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(cur.second, color = Accent, fontSize = 13.sp) }
+                    DropdownMenu(vMenu, { vMenu = false }) {
+                        visibilities.forEach { (v, label, icon) -> DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { visibility = v; vMenu = false }) }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                val left = limit - text.length - (if (cwOn) cw.length else 0)
+                Text("$left", color = if (left < 0) Color(0xFFB3261E) else Muted, fontSize = 13.sp)
+            }
+            err?.let { Text(it, color = Color(0xFFB3261E), fontSize = 13.sp) }
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = close) { Text("やめる", color = Muted) }
+                Button(enabled = hasContent && !over && ready && pollOk && !busy, onClick = {
+                    busy = true; err = null
+                    val d = Api.Draft(
+                        text = text, visibility = visibility, replyTo = reply?.id, cw = if (cwOn) cw else "", sensitive = sensitive && attach.isNotEmpty(),
+                        mediaIds = attach.mapNotNull { it.media?.id },
+                        pollOptions = poll.filter { it.isNotBlank() },
+                        pollMultiple = pollMultiple,
+                    )
+                    scope.launch {
+                        attach.filter { it.alt.isNotBlank() && it.alt != it.media?.description }.forEach { a -> runCatching { vm.api.describe(a.media!!.id, a.alt) } }
+                        vm.send(d, key, editing) { e -> busy = false; if (e == null) close() else err = e }
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text(if (busy) "送っています" else if (editing != null) "保存" else "送る") }
+            }
+        }
+    }
+
+    altFor?.let { a ->
+        var t by remember(a) { mutableStateOf(a.alt) }
+        AlertDialog(
+            onDismissRequest = { altFor = null }, containerColor = Paper,
+            title = { Text("画像の説明(ALT)") },
+            text = { OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("見えない人にも伝わるように") }) },
+            confirmButton = { TextButton({ a.alt = t; altFor = null }) { Text("決める", color = Accent) } },
+            dismissButton = { TextButton({ altFor = null }) { Text("やめる", color = Muted) } },
+        )
+    }
+}
