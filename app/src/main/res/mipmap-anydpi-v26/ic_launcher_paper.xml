@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 紙: the web's paper, with the star in the deep orange. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_bg_paper" />
+    <foreground android:drawable="@drawable/ic_fg_paper" />
+    <monochrome android:drawable="@drawable/ic_fg" />
+</adaptive-icon>

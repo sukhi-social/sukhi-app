@@ -117,7 +117,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     StatusMenu(s, vm, openUrl, menuOpen) { menuOpen = it }
                 }
                 Column(Modifier.clearAndSetSemantics {}) {
-                    Body(s, inThread, onLink, cwOpen) { cwOpen = it }
+                    Body(s, vm, inThread, onLink, cwOpen) { cwOpen = it }
                     Translate(s, vm, onLink, openUrl)
                 }
                 Media(s, vm)
@@ -140,7 +140,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     ActChip(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
                     ActChip(Icons.Outlined.Repeat, s.reblogs_count, s.reblogged, "ブースト") { vm.toggle(s, "boost") }
                     ActChip(if (s.favourited) Icons.Filled.Star else Icons.Outlined.StarBorder, s.favourites_count, s.favourited, "お気に入り") { vm.toggle(s, "fav") }
-                    ActChip(Icons.Outlined.AddReaction, 0, false, "リアクション") { picking = true }
+                    if (vm.limits.sukhi) ActChip(Icons.Outlined.AddReaction, 0, false, "リアクション") { picking = true } // sukhi's own API
                 }
                 val mark: @Composable () -> Unit = {
                     ActChip(if (s.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, 0, s.bookmarked, "ブックマーク") { vm.toggle(s, "bookmark") }
@@ -219,7 +219,7 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit, o
 }
 
 @Composable
-private fun Body(s: Status, expandedByDefault: Boolean, onLink: (String) -> Unit, cw: Boolean, setCw: (Boolean) -> Unit) {
+private fun Body(s: Status, vm: AppViewModel, expandedByDefault: Boolean, onLink: (String) -> Unit, cw: Boolean, setCw: (Boolean) -> Unit) {
     var expanded by remember(s.id) { mutableStateOf(expandedByDefault) }
     val long = remember(s.content) { isLong(htmlToText(s.content)) }
     if (s.spoiler_text.isNotBlank()) {
@@ -227,7 +227,9 @@ private fun Body(s: Status, expandedByDefault: Boolean, onLink: (String) -> Unit
         TextButton(onClick = { setCw(!cw) }, contentPadding = PaddingValues(0.dp)) { Text(if (cw) "たたむ" else "ひらく", color = Accent) }
     }
     if (!cw) return
-    RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
+    // a Misskey-family post: its MFM source, drawn with every mark that stands still
+    if (!s.mfm.isNullOrBlank()) MfmBody(remember(s, vm, onLink) { MfmPost(s, vm, onLink) }, collapsed = long && !expanded)
+    else RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
     if (long && !expanded) TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(0.dp)) { Text("続きを読む", color = Accent) }
 }
 
@@ -269,7 +271,7 @@ private fun Translate(s: Status, vm: AppViewModel, onLink: (String) -> Unit, ope
                 Text(title, fontWeight = FontWeight.SemiBold)
                 Text(body, color = Muted, style = MaterialTheme.typography.bodyMedium)
                 Row {
-                    if (settings) TextButton(onClick = { openUrl("$ORIGIN/settings/translation") }) { Text("設定をひらく", color = Accent) }
+                    if (settings && vm.limits.sukhi) TextButton(onClick = { openUrl("${vm.server}/settings/translation") }) { Text("設定をひらく", color = Accent) }
                     TextButton(onClick = { vm.closeTranslation(s) }) { Text("あとで", color = Muted) }
                 }
             }
@@ -405,7 +407,7 @@ private fun statusActions(
     act("返信") { vm.compose(s) }
     act(if (s.reblogged) "ブーストをやめる" else "ブースト") { vm.toggle(s, "boost") }
     act(if (s.favourited) "お気に入りから外す" else "お気に入り") { vm.toggle(s, "fav") }
-    act("リアクションを付ける", react)
+    if (vm.limits.sukhi) act("リアクションを付ける", react)
     s.reactions.forEach { r -> act(if (r.me) "${r.label} を外す" else "${r.label} を自分も付ける") { vm.react(s, r.name, !r.me) } }
     act(if (s.bookmarked) "ブックマークを外す" else "ブックマーク") { vm.toggle(s, "bookmark") }
     if (s.spoiler_text.isNotBlank()) act(if (cwOpen) "本文をたたむ" else "本文をひらく") { setCw(!cwOpen) }

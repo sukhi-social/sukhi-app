@@ -4,6 +4,11 @@ package social.sukhi.shell.ui
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -217,7 +222,7 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
 
 @Composable
 fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
-    var q by rememberSaveable { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf(vm.searchFor.orEmpty()) }
     var result by remember { mutableStateOf<SearchResult?>(null) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -226,6 +231,8 @@ fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
         if (q.isNotBlank()) { busy = true; err = null
             scope.launch { try { result = vm.api.search(q.trim()) } catch (e: Exception) { err = e.message } finally { busy = false } } }
     }
+    // opened from an MFM search box: search at once for its words
+    LaunchedEffect(Unit) { if (vm.searchFor != null) { vm.searchFor = null; go() } }
     Column(Modifier.fillMaxSize()) {
         TopBar("さがす", vm::pop)
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(Space.s3), singleLine = true, placeholder = { Text("ひと・ことば・#タグ") },
@@ -268,7 +275,8 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
     val ctx = LocalContext.current
     var vMenu by remember { mutableStateOf(false) }
     val names = mapOf("public" to "公開", "unlisted" to "未収載", "private" to "フォロワーのみ", "direct" to "指名した人だけ")
-    Column(Modifier.fillMaxSize()) {
+    // The rows grew past one screen (more so with large text), so the whole page scrolls.
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar("設定", vm::pop)
         vm.me?.let { me ->
             Row(Modifier.fillMaxWidth().clickable { vm.openProfile(me) }.padding(Space.s4), verticalAlignment = Alignment.CenterVertically) {
@@ -291,6 +299,7 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
                 Switch(vm.pushOn, { on -> act?.let { vm.choosePush(it, on) } }, colors = sukhiSwitchColors())
             }
         }
+        AppIconRow(vm)
         ChoiceRow(null, "配信の時系列を表示しない", "投稿が外へ出ていくようすを、下に出しません。この端末だけの設定です。", { vm.chooseDeliveryOff(!vm.deliveryOff) }) {
             Switch(vm.deliveryOff, { vm.chooseDeliveryOff(it) }, colors = sukhiSwitchColors())
         }
@@ -299,8 +308,8 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
             DropdownMenu(vMenu, { vMenu = false }) { names.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { vm.chooseVisibility(k); vMenu = false }) } }
         }
         ChoiceRow(null, "ミュート・ブロック", "している人の一覧と、解くところ", { vm.push(Screen.Muted) })
-        ChoiceRow(null, "アカウントの設定をブラウザで開く", null, { openUrl("$ORIGIN/settings/profile") })
-        ChoiceRow(null, "訳の設定をブラウザで開く", "読めることば・学んでいることば・訳し役", { openUrl("$ORIGIN/settings/translation") })
+        ChoiceRow(null, "アカウントの設定をブラウザで開く", hostOf(vm.server), { openUrl("${vm.server}/settings/profile") })
+        if (vm.limits.sukhi) ChoiceRow(null, "訳の設定をブラウザで開く", "読めることば・学んでいることば・訳し役", { openUrl("${vm.server}/settings/translation") })
         ChoiceRow(null, if (vm.accounts.size > 1) "このアカウントからログアウト" else "ログアウト",
             if (vm.accounts.size > 1) "ほかのアカウントに切り替わります" else null, { vm.logout() }, titleColor = Danger)
         val v = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
@@ -392,3 +401,48 @@ fun MutedScreen(vm: AppViewModel) {
         }
     }
 }
+
+/** "ホーム画面のアイコン": the three icons side by side, as they will look, the one in use marked. */
+@Composable
+private fun AppIconRow(vm: AppViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var icon by remember { mutableStateOf(social.sukhi.shell.AppIcon.current(ctx)) }
+    var open by remember { mutableStateOf(false) }
+    ChoiceRow(null, "ホーム画面のアイコン", icon.label, { open = true }) { IconPreview(icon, 32.dp) }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("ホーム画面のアイコン") },
+        text = {
+            Column {
+                Text("ホーム画面に出るまで、少しかかることがあります。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(Space.s3))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    social.sukhi.shell.AppIcon.entries.forEach { a ->
+                        val on = a == icon
+                        Column(
+                            Modifier.clip(RoundedCornerShape(Radius.sm))
+                                .background(if (on) FillActive else Color.Transparent)
+                                .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                                    if (!on) { social.sukhi.shell.AppIcon.choose(ctx, a); icon = a; vm.toast = "アイコンを「${a.label}」にしました" }
+                                    open = false
+                                }
+                                .padding(Space.s2),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            IconPreview(a, 56.dp)
+                            Spacer(Modifier.height(Space.s1))
+                            Text(a.label, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("とじる", color = Muted) } },
+        containerColor = Sheet,
+    )
+}
+
+/** The icon drawn as the launcher would: its ground in a circle, and the star of ic_fg. */
+@Composable
+private fun IconPreview(a: social.sukhi.shell.AppIcon, size: androidx.compose.ui.unit.Dp) =
+    StarMark(size, Color(a.ground), Color(a.star), Modifier.border(1.dp, Line, CircleShape))

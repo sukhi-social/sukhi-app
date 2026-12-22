@@ -57,7 +57,7 @@ object Push {
     }
 
     private fun register(ctx: Context, vapid: String, accounts: List<SavedAccount>) {
-        accounts.forEach { a -> runCatching { UnifiedPush.register(ctx, a.id, "sukhi @${a.acct}", vapid) } }
+        accounts.forEach { a -> runCatching { UnifiedPush.register(ctx, a.key, "sukhi ${a.handle}", vapid) } }
     }
 
     /** The distributor drops the endpoint; the server stops when its push service says 404/410. */
@@ -68,13 +68,15 @@ object Push {
     private const val CHANNEL = "push"
 
     /** A knock: who, and whether it is a reply or a follow request. Tapping opens the notifications. */
-    fun show(ctx: Context, accountId: String, notifId: String, type: String, from: String?, multi: String?) {
+    fun show(ctx: Context, accountId: String, notifId: String, type: String, from: String?, multi: String?, said: String? = null) {
         if (!Poller.canShow(ctx)) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CHANNEL, "返信とフォローのリクエスト", NotificationManager.IMPORTANCE_DEFAULT))
         val who = from?.let { "@$it さん" } ?: "だれか"
-        val title = when (type) {
-            "follow_request" -> "${who}がフォローをリクエストしました"
+        val title = when {
+            // another server (Mastodon and the like) sends its own sentence, and no handle
+            from == null && said != null -> said
+            type == "follow_request" -> "${who}がフォローをリクエストしました"
             else -> "${who}から返信があります"
         }
         val open = PendingIntent.getActivity(
@@ -107,13 +109,13 @@ class PushReceiver : PushService() {
         val store = Store(applicationContext)
         if (!store.notifyEnabled || !store.pushOn) return
         val accounts = store.accounts
-        val me = accounts.firstOrNull { it.id == instance } ?: return // signed out since
+        val me = accounts.firstOrNull { it.key == instance } ?: return // signed out since
         val o = runCatching { Json.parseToJsonElement(message.content.decodeToString()).jsonObject }.getOrNull() ?: return
         fun str(k: String) = o[k]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
         val id = str("notification_id") ?: return
         val type = str("notification_type") ?: return
-        Push.show(applicationContext, me.id, id, type, str("from"), if (accounts.size > 1) "@${me.acct}" else null)
-        store.markPushShown(me.id, id)
+        Push.show(applicationContext, me.key, id, type, str("from"), if (accounts.size > 1) me.handle else null, str("title"))
+        store.markPushShown(me.key, id)
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
@@ -130,11 +132,11 @@ class PushSync(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val id = inputData.getString("account") ?: return Result.success()
         val store = Store(applicationContext)
-        val a = store.accounts.firstOrNull { it.id == id } ?: return Result.success()
+        val a = store.accounts.firstOrNull { it.key == id } ?: return Result.success()
         val t = store.pushEndpoint(id) ?: return Result.success()
         if (t.sent) return Result.success()
         return try {
-            Api(store, a.token).pushSubscribe(t.url, t.p256dh, t.auth)
+            Api(store, a.token, a.origin).pushSubscribe(t.url, t.p256dh, t.auth)
             // only if it is still the same endpoint: a newer one may have come meanwhile
             if (store.pushEndpoint(id)?.url == t.url) store.keepPushEndpoint(id, t.copy(sent = true))
             Result.success()

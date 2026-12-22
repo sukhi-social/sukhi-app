@@ -15,7 +15,20 @@ data class SavedAccount(
     val avatar: String = "",
     val emojis: List<Emoji> = emptyList(),
     val token: String,
-)
+    /** The server this account lives on. Saved before there were several: sukhi.social. */
+    val origin: String = ORIGIN,
+) {
+    /**
+     * What this device files the account under. Ids are only unique on one server, so an account
+     * elsewhere carries its server too; sukhi.social's keep the bare id they always had.
+     */
+    val key: String get() = if (origin == ORIGIN) id else "${hostOf(origin)}/$id"
+    /** "@name@server", the whole address, for telling accounts on two servers apart. */
+    val handle: String get() = if ('@' in acct) "@$acct" else "@$acct@${hostOf(origin)}"
+}
+
+/** "https://example.social" → "example.social". */
+fun hostOf(origin: String): String = origin.removePrefix("https://").removePrefix("http://").trimEnd('/')
 
 /** Where a distributor delivers this account's pushes, and whether the server has been told. */
 @Serializable
@@ -43,12 +56,28 @@ data class ComposeDraft(
  */
 class Store(ctx: Context) {
     private val p = ctx.getSharedPreferences("sukhi", Context.MODE_PRIVATE)
-    var clientId: String? get() = p.getString("client_id", null); set(v) = p.edit().putString("client_id", v).apply()
-    var clientSecret: String? get() = p.getString("client_secret", null); set(v) = p.edit().putString("client_secret", v).apply()
+    /** This app as registered on [origin] (each server gives its own). sukhi.social's are the ones kept before. */
+    fun client(origin: String): Pair<String, String>? {
+        val s = if (origin == ORIGIN) "" else ":" + hostOf(origin)
+        val id = p.getString("client_id$s", null); val secret = p.getString("client_secret$s", null)
+        return if (id != null && secret != null) id to secret else null
+    }
+    fun keepClient(origin: String, id: String, secret: String) {
+        val s = if (origin == ORIGIN) "" else ":" + hostOf(origin)
+        p.edit().putString("client_id$s", id).putString("client_secret$s", secret).apply()
+    }
     var token: String? get() = p.getString("token", null); set(v) = p.edit().putString("token", v).apply()
+    /** The server of the account in use. */
+    var origin: String get() = p.getString("origin", null) ?: ORIGIN; set(v) = p.edit().putString("origin", v).apply()
     var pendingState: String? get() = p.getString("state", null); set(v) = p.edit().putString("state", v).apply()
+    /** The server a sign-in in the browser is for, until it comes back. */
+    var pendingOrigin: String? get() = p.getString("pending_origin", null); set(v) = p.edit().putString("pending_origin", v).apply()
+    /** Servers signed in to before, newest first, to offer again. */
+    var knownServers: List<String>
+        get() = p.getString("servers", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+        set(v) = p.edit().putString("servers", v.distinct().take(8).joinToString("\n")).apply()
 
-    /** Id of the account in use. "" while a new sign-in has a token but no account yet. */
+    /** Key ([SavedAccount.key]) of the account in use. "" while a new sign-in has a token but no account yet. */
     var activeId: String? get() = p.getString("active", null); set(v) = p.edit().putString("active", v).apply()
 
     var accounts: List<SavedAccount>
@@ -101,10 +130,11 @@ class Store(ctx: Context) {
         val upgrading = activeId == null // signed in before there were several accounts
         val legacySeen = if (upgrading) p.getString("seen_notif", null) else null
         val legacyPushed = if (upgrading) p.getString("pushed_notif", null) else null
-        val saved = SavedAccount(a.id, a.acct, a.display_name.ifBlank { a.username }, a.avatar, a.emojis, t)
+        val saved = SavedAccount(a.id, a.acct, a.display_name.ifBlank { a.username }, a.avatar, a.emojis, t, origin)
         val list = accounts
-        accounts = if (list.any { it.id == a.id }) list.map { if (it.id == a.id) saved else it } else list + saved
-        activeId = a.id
+        accounts = if (list.any { it.key == saved.key }) list.map { if (it.key == saved.key) saved else it } else list + saved
+        activeId = saved.key
+        knownServers = listOf(origin) + knownServers
         if (upgrading) {
             if (seenNotif == null) seenNotif = legacySeen
             if (pushedNotif == null) pushedNotif = legacyPushed
@@ -115,14 +145,14 @@ class Store(ctx: Context) {
     /** A new sign-in got a token; its account isn't known yet. */
     fun beginNew() { activeId = "" }
 
-    fun use(a: SavedAccount) { token = a.token; activeId = a.id }
+    fun use(a: SavedAccount) { token = a.token; origin = a.origin; activeId = a.key }
 
     /** Sign the account in use out. Returns another account to use, if there is one. */
     fun forget(): SavedAccount? {
         val id = activeId
         if (id != null) p.edit().remove("push_endpoint:$id").remove("push_shown:$id").apply()
         p.edit().remove("token").remove(k("seen_notif")).remove(k("pushed_notif")).remove(k("drafts")).remove(k("recent_reactions")).remove("active").apply()
-        accounts = accounts.filter { it.id != id }
+        accounts = accounts.filter { it.key != id }
         return accounts.firstOrNull()
     }
 }
