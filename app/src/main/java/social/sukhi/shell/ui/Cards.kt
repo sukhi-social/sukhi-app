@@ -49,9 +49,13 @@ fun linkHandler(s: Status, vm: AppViewModel, openUrl: (String) -> Unit): (String
     when {
         mention != null && mention.id.isNotBlank() -> vm.openProfileById(mention.id)
         tag != null -> vm.openTag(tag)
+        // a profile's address (https://host/@name, as MFM mentions are): open it here, if the server finds it
+        profileRe.matches(url) -> profileRe.find(url)!!.groupValues.let { g -> vm.openAcct(g[2] + (g[3].ifEmpty { "@" + g[1] }), url, openUrl) }
         else -> openUrl(url)
     }
 }
+
+private val profileRe = Regex("""^https://([^/]+)/@([A-Za-z0-9_.-]+)(@[^/?#]+)?/?$""")
 
 @Composable
 fun RichBody(html: String, emojis: List<Emoji>, onLink: (String) -> Unit, maxLines: Int = Int.MAX_VALUE, modifier: Modifier = Modifier) {
@@ -140,7 +144,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     ActChip(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
                     ActChip(Icons.Outlined.Repeat, s.reblogs_count, s.reblogged, "ブースト") { vm.toggle(s, "boost") }
                     ActChip(if (s.favourited) Icons.Filled.Star else Icons.Outlined.StarBorder, s.favourites_count, s.favourited, "お気に入り") { vm.toggle(s, "fav") }
-                    if (vm.limits.sukhi) ActChip(Icons.Outlined.AddReaction, 0, false, "リアクション") { picking = true } // sukhi's own API
+                    if (vm.limits.reactions) ActChip(Icons.Outlined.AddReaction, 0, false, "リアクション") { picking = true } // sukhi's own API, or Misskey's
                 }
                 val mark: @Composable () -> Unit = {
                     ActChip(if (s.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, 0, s.bookmarked, "ブックマーク") { vm.toggle(s, "bookmark") }
@@ -203,7 +207,7 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit, o
             }
             DropdownMenuItem(text = { Text("本文をコピー") }, onClick = { setOpen(false); clip.setText(AnnotatedString(htmlToText(s.content))) })
             if (mine) {
-                DropdownMenuItem(text = { Text("編集") }, onClick = { setOpen(false); vm.editStatus(s) })
+                if (vm.limits.editing) DropdownMenuItem(text = { Text("編集") }, onClick = { setOpen(false); vm.editStatus(s) })
                 DropdownMenuItem(text = { Text("削除", color = Danger) }, onClick = { setOpen(false); confirm = true })
             } else SafetyMenuItems(vm, s.account, null, ask, status = s, closeMenu = { setOpen(false) })
         }
@@ -407,7 +411,7 @@ private fun statusActions(
     act("返信") { vm.compose(s) }
     act(if (s.reblogged) "ブーストをやめる" else "ブースト") { vm.toggle(s, "boost") }
     act(if (s.favourited) "お気に入りから外す" else "お気に入り") { vm.toggle(s, "fav") }
-    if (vm.limits.sukhi) act("リアクションを付ける", react)
+    if (vm.limits.reactions) act("リアクションを付ける", react)
     s.reactions.forEach { r -> act(if (r.me) "${r.label} を外す" else "${r.label} を自分も付ける") { vm.react(s, r.name, !r.me) } }
     act(if (s.bookmarked) "ブックマークを外す" else "ブックマーク") { vm.toggle(s, "bookmark") }
     if (s.spoiler_text.isNotBlank()) act(if (cwOpen) "本文をたたむ" else "本文をひらく") { setCw(!cwOpen) }

@@ -59,6 +59,8 @@ class MainActivity : ComponentActivity() {
         val u = i.data ?: return
         if (u.scheme == "social.sukhi.shell" && u.host == "callback") {
             u.getQueryParameter("code")?.let { vm.finishLogin(it, u.getQueryParameter("state")) }
+            // Misskey's MiAuth comes back with the session the app named
+            ?: u.getQueryParameter("session")?.let { vm.finishMiAuth(it) }
         }
     }
 }

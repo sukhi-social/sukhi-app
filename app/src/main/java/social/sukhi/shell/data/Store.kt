@@ -17,6 +17,8 @@ data class SavedAccount(
     val token: String,
     /** The server this account lives on. Saved before there were several: sukhi.social. */
     val origin: String = ORIGIN,
+    /** How that server is spoken to: [MASTODON] (sukhi-fedi too) or [MISSKEY]. */
+    val kind: String = MASTODON,
 ) {
     /**
      * What this device files the account under. Ids are only unique on one server, so an account
@@ -72,6 +74,8 @@ class Store(ctx: Context) {
     var pendingState: String? get() = p.getString("state", null); set(v) = p.edit().putString("state", v).apply()
     /** The server a sign-in in the browser is for, until it comes back. */
     var pendingOrigin: String? get() = p.getString("pending_origin", null); set(v) = p.edit().putString("pending_origin", v).apply()
+    /** How the server of the account in use is spoken to ([MASTODON] or [MISSKEY]). */
+    var kind: String get() = p.getString("kind", null) ?: MASTODON; set(v) = p.edit().putString("kind", v).apply()
     /** Servers signed in to before, newest first, to offer again. */
     var knownServers: List<String>
         get() = p.getString("servers", null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
@@ -130,7 +134,7 @@ class Store(ctx: Context) {
         val upgrading = activeId == null // signed in before there were several accounts
         val legacySeen = if (upgrading) p.getString("seen_notif", null) else null
         val legacyPushed = if (upgrading) p.getString("pushed_notif", null) else null
-        val saved = SavedAccount(a.id, a.acct, a.display_name.ifBlank { a.username }, a.avatar, a.emojis, t, origin)
+        val saved = SavedAccount(a.id, a.acct, a.display_name.ifBlank { a.username }, a.avatar, a.emojis, t, origin, kind)
         val list = accounts
         accounts = if (list.any { it.key == saved.key }) list.map { if (it.key == saved.key) saved else it } else list + saved
         activeId = saved.key
@@ -145,7 +149,7 @@ class Store(ctx: Context) {
     /** A new sign-in got a token; its account isn't known yet. */
     fun beginNew() { activeId = "" }
 
-    fun use(a: SavedAccount) { token = a.token; origin = a.origin; activeId = a.key }
+    fun use(a: SavedAccount) { token = a.token; origin = a.origin; kind = a.kind; activeId = a.key }
 
     /** Sign the account in use out. Returns another account to use, if there is one. */
     fun forget(): SavedAccount? {

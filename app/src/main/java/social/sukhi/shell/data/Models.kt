@@ -210,6 +210,8 @@ data class Notification(
     val created_at: String = "",
     val account: Account,
     val status: Status? = null,
+    /** For a "reaction" (Misskey, and Pleroma's emoji reactions): which emoji. */
+    val reaction: String? = null,
 )
 
 @Serializable
