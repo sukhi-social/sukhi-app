@@ -4,6 +4,9 @@ package social.sukhi.shell.ui
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -291,6 +294,7 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
                 Switch(vm.pushOn, { on -> act?.let { vm.choosePush(it, on) } }, colors = sukhiSwitchColors())
             }
         }
+        AppIconRow(vm)
         ChoiceRow(null, "配信の時系列を表示しない", "投稿が外へ出ていくようすを、下に出しません。この端末だけの設定です。", { vm.chooseDeliveryOff(!vm.deliveryOff) }) {
             Switch(vm.deliveryOff, { vm.chooseDeliveryOff(it) }, colors = sukhiSwitchColors())
         }
@@ -390,5 +394,60 @@ fun MutedScreen(vm: AppViewModel) {
             }
             Hairline()
         }
+    }
+}
+
+/** "ホーム画面のアイコン": the three icons side by side, as they will look, the one in use marked. */
+@Composable
+private fun AppIconRow(vm: AppViewModel) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var icon by remember { mutableStateOf(social.sukhi.shell.AppIcon.current(ctx)) }
+    var open by remember { mutableStateOf(false) }
+    ChoiceRow(null, "ホーム画面のアイコン", icon.label, { open = true }) { IconPreview(icon, 32.dp) }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("ホーム画面のアイコン") },
+        text = {
+            Column {
+                Text("ホーム画面に出るまで、少しかかることがあります。", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(Space.s3))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    social.sukhi.shell.AppIcon.entries.forEach { a ->
+                        val on = a == icon
+                        Column(
+                            Modifier.clip(RoundedCornerShape(Radius.sm))
+                                .background(if (on) FillActive else Color.Transparent)
+                                .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                                    if (!on) { social.sukhi.shell.AppIcon.choose(ctx, a); icon = a; vm.toast = "アイコンを「${a.label}」にしました" }
+                                    open = false
+                                }
+                                .padding(Space.s2),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            IconPreview(a, 56.dp)
+                            Spacer(Modifier.height(Space.s1))
+                            Text(a.label, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("とじる", color = Muted) } },
+        containerColor = Sheet,
+    )
+}
+
+/** The icon drawn as the launcher would: its ground in a circle, and the star of ic_fg. */
+@Composable
+private fun IconPreview(a: social.sukhi.shell.AppIcon, size: androidx.compose.ui.unit.Dp) {
+    val pts = listOf(54f to 30f, 58f to 44f, 72f to 44f, 61f to 52f, 65f to 66f, 54f to 58f, 43f to 66f, 47f to 52f, 36f to 44f, 50f to 44f)
+    androidx.compose.foundation.Canvas(Modifier.size(size).clip(CircleShape).background(Color(a.ground)).border(1.dp, Line, CircleShape)) {
+        // a launcher's mask shows about the middle 72 of the icon's 108
+        val k = this.size.width / 72f
+        val path = androidx.compose.ui.graphics.Path().apply {
+            pts.forEachIndexed { i, (x, y) -> if (i == 0) moveTo((x - 18f) * k, (y - 18f) * k) else lineTo((x - 18f) * k, (y - 18f) * k) }
+            close()
+        }
+        drawPath(path, Color(a.star))
     }
 }
