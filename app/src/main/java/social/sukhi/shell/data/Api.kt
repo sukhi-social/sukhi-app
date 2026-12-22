@@ -15,6 +15,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 const val ORIGIN = "https://sukhi.social"
 const val REDIRECT = "social.sukhi.shell://callback"
@@ -31,17 +34,18 @@ class Page<T>(val items: List<T>, val next: String?)
 
 class FilePart(val name: String, val mime: String, val bytes: ByteArray)
 
-class Limits(val chars: Int = 500, val media: Int = 4, val translation: Boolean = false)
+class Limits(val chars: Int = 500, val media: Int = 4, val translation: Boolean = false, val vapid: String? = null)
 
 private class Resp(val body: String, val link: String?)
 
 private val nextRe = Regex("""<[^>]*[?&]max_id=([^&>]+)[^>]*>;\s*rel="next"""")
 
 /** Plain Mastodon-compatible client for sukhi.social's gateway. */
-class Api(private val store: Store) {
+/** [token] speaks as one saved account instead of the one in use (for pushes in the background). */
+class Api(private val store: Store, private val token: String? = null) {
     private suspend fun raw(
         method: String, path: String, form: List<Pair<String, String>> = emptyList(),
-        file: FilePart? = null, auth: Boolean = true, idem: String? = null,
+        file: FilePart? = null, auth: Boolean = true, idem: String? = null, jsonBody: String? = null,
     ): Resp = withContext(Dispatchers.IO) {
         val c = URL(ORIGIN + path).openConnection() as HttpURLConnection
         try {
@@ -50,11 +54,14 @@ class Api(private val store: Store) {
             c.readTimeout = if (file != null) 120_000 else 20_000
             c.setRequestProperty("Accept", "application/json")
             c.setRequestProperty("User-Agent", "sukhi-android/1")
-            if (auth) store.token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+            if (auth) (token ?: store.token)?.let { c.setRequestProperty("Authorization", "Bearer $it") }
             idem?.let { c.setRequestProperty("Idempotency-Key", it) }
             if (method == "POST" || method == "PUT" || method == "PATCH") {
                 c.doOutput = true
-                if (file != null) {
+                if (jsonBody != null) {
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use { it.write(jsonBody.toByteArray()) }
+                } else if (file != null) {
                     val b = "----sukhi" + UUID.randomUUID().toString().replace("-", "")
                     c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$b")
                     val out = ByteArrayOutputStream()
@@ -131,6 +138,7 @@ class Api(private val store: Store) {
             chars = o?.get("statuses")?.jsonObject?.get("max_characters")?.jsonPrimitive?.intOrNull ?: 500,
             media = o?.get("statuses")?.jsonObject?.get("max_media_attachments")?.jsonPrimitive?.intOrNull ?: 4,
             translation = o?.get("translation")?.jsonObject?.get("enabled")?.jsonPrimitive?.contentOrNull == "true",
+            vapid = o?.get("vapid")?.jsonObject?.get("public_key")?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
         )
     }.getOrDefault(Limits())
 
@@ -170,6 +178,22 @@ class Api(private val store: Store) {
         json.decodeFromString(ListSerializer(Relationship.serializer()), raw("GET", "/api/v1/accounts/relationships?id[]=$id").body).firstOrNull()
     /** Translate a post into [lang]; a refusal comes back as an ApiException whose message is the server's word (busy, quota, …). */
     suspend fun translate(id: String, lang: String): Translation = one(Translation.serializer(), "POST", "/api/v1/statuses/$id/translate", listOf("lang" to lang))
+    /**
+     * Ask the server to push to this device. Only replies and follow requests ever do (the server
+     * decides; see SukhiFedi.Addons.WebPush), and an alert we leave out counts as off, so we name
+     * both. JSON, because the form fallback can't carry the nested keys.
+     */
+    suspend fun pushSubscribe(endpoint: String, p256dh: String, auth: String) {
+        val body = buildJsonObject {
+            putJsonObject("subscription") {
+                put("endpoint", endpoint)
+                putJsonObject("keys") { put("p256dh", p256dh); put("auth", auth) }
+            }
+            putJsonObject("data") { putJsonObject("alerts") { put("mention", true); put("follow_request", true) } }
+        }
+        raw("POST", "/api/v1/push/subscription", jsonBody = body.toString())
+    }
+    suspend fun pushUnsubscribe() { raw("DELETE", "/api/v1/push/subscription") }
     suspend fun markers(): Markers = one(Markers.serializer(), "GET", "/api/v1/markers?timeline[]=home&timeline[]=notifications")
     /** Move one timeline's marker ("home" or "notifications") to [id]. */
     suspend fun saveMarker(timeline: String, id: String) { raw("POST", "/api/v1/markers", listOf("$timeline[last_read_id]" to id)) }

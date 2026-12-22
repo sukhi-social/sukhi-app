@@ -46,4 +46,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    // 3.0.x: built with Kotlin 2.0 like this app (3.1 and later need 2.2). Web Push keys and decryption included.
+    implementation("org.unifiedpush.android:connector:3.0.10")
 }

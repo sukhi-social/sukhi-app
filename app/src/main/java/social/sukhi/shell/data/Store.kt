@@ -17,6 +17,10 @@ data class SavedAccount(
     val token: String,
 )
 
+/** Where a distributor delivers this account's pushes, and whether the server has been told. */
+@Serializable
+data class PushTarget(val url: String, val p256dh: String, val auth: String, val sent: Boolean = false)
+
 /** A post being written, kept so a slip of the finger (or the system closing the app) loses nothing. */
 @Serializable
 data class ComposeDraft(
@@ -60,6 +64,18 @@ class Store(ctx: Context) {
     var notifyEnabled: Boolean get() = p.getBoolean("notify", true); set(v) = p.edit().putBoolean("notify", v).apply()
     /** "配信の時系列を表示しない": this device only, as on the web. */
     var deliveryOff: Boolean get() = p.getBoolean("delivery_off", false); set(v) = p.edit().putBoolean("delivery_off", v).apply()
+    /** "すぐに届ける": pushes through a UnifiedPush distributor (ntfy and the like), for this device. */
+    var pushOn: Boolean get() = p.getBoolean("push_on", false); set(v) = p.edit().putBoolean("push_on", v).apply()
+    /** The endpoint a distributor gave this account, kept until the server has it. Keyed by account id, not the one in use. */
+    fun pushEndpoint(accountId: String): PushTarget? = p.getString("push_endpoint:$accountId", null)?.let { runCatching { json.decodeFromString(PushTarget.serializer(), it) }.getOrNull() }
+    fun keepPushEndpoint(accountId: String, t: PushTarget?) {
+        if (t == null) p.edit().remove("push_endpoint:$accountId").apply() else p.edit().putString("push_endpoint:$accountId", json.encodeToString(PushTarget.serializer(), t)).apply()
+    }
+    /** Notifications a push already announced, so the 15-minute check doesn't announce them again. */
+    fun pushShown(accountId: String): List<String> = p.getString("push_shown:$accountId", null)?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+    fun markPushShown(accountId: String, id: String) {
+        p.edit().putString("push_shown:$accountId", (pushShown(accountId).filter { it != id } + id).takeLast(50).joinToString(",")).apply()
+    }
     var defaultVisibility: String get() = p.getString("visibility", "public") ?: "public"; set(v) = p.edit().putString("visibility", v).apply()
 
     /** Drafts of the account in use, by what they answer: "new", or "reply:<status id>". */
@@ -104,6 +120,7 @@ class Store(ctx: Context) {
     /** Sign the account in use out. Returns another account to use, if there is one. */
     fun forget(): SavedAccount? {
         val id = activeId
+        if (id != null) p.edit().remove("push_endpoint:$id").remove("push_shown:$id").apply()
         p.edit().remove("token").remove(k("seen_notif")).remove(k("pushed_notif")).remove(k("drafts")).remove(k("recent_reactions")).remove("active").apply()
         accounts = accounts.filter { it.id != id }
         return accounts.firstOrNull()

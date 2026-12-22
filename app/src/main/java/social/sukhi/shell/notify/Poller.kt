@@ -26,10 +26,11 @@ class Poller(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         return try {
             val since = store.pushedNotif
             val list = api.notificationsSince(since)
+            val shown = store.activeId?.let(store::pushShown).orEmpty() // already announced by a push
             val fresh = list.filter { idNewer(it.id, since) }.sortedWith(compareBy({ it.id.length }, { it.id }))
             if (fresh.isNotEmpty()) {
                 // The first run only learns where "now" is, so an old backlog doesn't flood the shade.
-                if (since != null) fresh.takeLast(5).forEach { show(applicationContext, it) }
+                if (since != null) fresh.filter { it.id !in shown }.takeLast(5).forEach { show(applicationContext, it) }
                 store.pushedNotif = fresh.last().id
             }
             Result.success()

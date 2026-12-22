@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import social.sukhi.shell.data.*
 import social.sukhi.shell.notify.Poller
+import social.sukhi.shell.notify.Push
 import social.sukhi.shell.ui.htmlToText
 
 /** One scrolling list: loads a page, appends the next on demand, keeps the error. */
@@ -171,6 +172,26 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     var notifyEnabled by mutableStateOf(store.notifyEnabled); private set
     var deliveryOff by mutableStateOf(store.deliveryOff); private set
+
+    // "すぐに届ける": UnifiedPush (see notify/Push.kt). Only replies and follow requests come this way.
+    var pushOn by mutableStateOf(store.pushOn); private set
+    private fun pushRefresh() { if (pushOn) limits.vapid?.let { Push.refresh(app, it, store.accounts) } }
+    fun choosePush(activity: android.app.Activity, on: Boolean) {
+        if (!on) { Push.stop(app); pushOn = false; store.pushOn = false; return }
+        val key = limits.vapid ?: run { toast = "この場所では、まだすぐには届けられません"; return }
+        if (Push.distributors(app).isEmpty()) { toast = "ntfy などの配信アプリを入れると使えます"; return }
+        Push.start(activity, key, store.accounts) { ok ->
+            pushOn = ok; store.pushOn = ok
+            if (!ok) toast = "配信アプリを選べませんでした"
+        }
+    }
+
+    /** A push was tapped: show that account's notifications. */
+    var wantNotifications by mutableStateOf(false)
+    fun openFromPush(accountId: String) {
+        if (accountId != store.activeId) store.accounts.firstOrNull { it.id == accountId }?.let(::switchTo)
+        wantNotifications = true
+    }
     fun chooseDeliveryOff(off: Boolean) { deliveryOff = off; store.deliveryOff = off; if (off) hideTrip() }
 
     /**
@@ -238,13 +259,14 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 .onSuccess { a ->
                     if (store.token != asked) return@onSuccess
                     me = a; store.keep(a); accounts = store.accounts; seenNotif = store.seenNotif; recentReactions = store.recentReactions
+                    pushRefresh() // a new sign-in gets its own endpoint
                     // Home opens with the filter you saved, unless you have already picked one here.
                     val d = TimelineFilter.parse(a.source?.home_filter)
                     if (!homeFilterTouched && d != filters[0]) { filters[0] = d; home.clear(); home.refresh() }
                 }
                 .onFailure { if ((it as? ApiException)?.code == 401 && store.token == asked) logout() }
         }
-        viewModelScope.launch { limits = api.limits() }
+        viewModelScope.launch { limits = api.limits(); pushRefresh() }
         home.refresh(); notifications.refresh(); rooms.refresh(); loadMarkers()
         Poller.schedule(app, notifyEnabled)
     }
@@ -323,6 +345,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Sign the account in use out; if another is signed in, carry on as that one. */
     fun logout() {
+        if (pushOn) store.activeId?.takeIf { it.isNotEmpty() }?.let { Push.forget(app, it) }
         val next = store.forget()
         accounts = store.accounts
         reset()

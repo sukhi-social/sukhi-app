@@ -67,6 +67,8 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
     LaunchedEffect(vm.toast) { vm.toast?.let { snack.showSnackbar(it); vm.toast = null } }
     LaunchedEffect(tab, vm.notifications.items.firstOrNull()?.id) { if (tab == Tab.Notifications && base == null) vm.markNotificationsSeen() }
 
+    LaunchedEffect(vm.wantNotifications) { if (vm.wantNotifications) { vm.stack.clear(); tab = Tab.Notifications; vm.wantNotifications = false } }
+
     BackHandler(enabled = top != null) { vm.pop() }
     BackHandler(enabled = top == null && tab != Tab.Today) { tab = Tab.Today }
 

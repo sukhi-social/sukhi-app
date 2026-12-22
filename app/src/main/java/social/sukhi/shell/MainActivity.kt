@@ -32,7 +32,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(i: Intent?) {
-        val u = i?.data ?: return
+        if (i == null) return
+        val pushed = i.getStringExtra(social.sukhi.shell.notify.Push.EXTRA_ACCOUNT)
+        if (pushed != null) { i.removeExtra(social.sukhi.shell.notify.Push.EXTRA_ACCOUNT); vm.openFromPush(pushed); return }
+        val u = i.data ?: return
         if (u.scheme == "social.sukhi.shell" && u.host == "callback") {
             u.getQueryParameter("code")?.let { vm.finishLogin(it, u.getQueryParameter("state")) }
         }

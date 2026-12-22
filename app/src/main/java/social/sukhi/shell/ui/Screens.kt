@@ -274,6 +274,17 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
         ChoiceRow(null, "通知をとどける", "アプリを閉じていても15分ごとに確かめます", { val on = !vm.notifyEnabled; vm.chooseNotify(on); if (on) askNotify() }) {
             Switch(vm.notifyEnabled, { on -> vm.chooseNotify(on); if (on) askNotify() }, colors = sukhiSwitchColors())
         }
+        if (vm.notifyEnabled) {
+            val act = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+            val dist = remember(vm.pushOn) { social.sukhi.shell.notify.Push.current(act ?: return@remember null)?.let { social.sukhi.shell.notify.Push.label(act, it) } }
+            val sub = when {
+                vm.pushOn && dist != null -> "${dist}で、返信とフォローのリクエストをすぐに届けます"
+                else -> "返信とフォローのリクエストだけ、ntfy などの配信アプリで、すぐに届けます"
+            }
+            ChoiceRow(null, "すぐに届ける", sub, { act?.let { vm.choosePush(it, !vm.pushOn) } }) {
+                Switch(vm.pushOn, { on -> act?.let { vm.choosePush(it, on) } }, colors = sukhiSwitchColors())
+            }
+        }
         ChoiceRow(null, "配信の時系列を表示しない", "投稿が外へ出ていくようすを、下に出しません。この端末だけの設定です。", { vm.chooseDeliveryOff(!vm.deliveryOff) }) {
             Switch(vm.deliveryOff, { vm.chooseDeliveryOff(it) }, colors = sukhiSwitchColors())
         }
