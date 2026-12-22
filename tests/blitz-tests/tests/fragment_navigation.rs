@@ -36,6 +36,8 @@ fn drive_until_settled(doc: &mut HtmlDocument) {
     let deadline = now + Duration::from_secs(5);
     while doc.is_animating() {
         now += Duration::from_millis(16);
+        // The press-release tail runs on the wall clock; let it elapse.
+        std::thread::sleep(Duration::from_millis(2));
         doc.resolve_frame(now);
         assert!(now < deadline, "scroll animation did not settle within 5s");
     }

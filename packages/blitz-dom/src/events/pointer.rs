@@ -19,7 +19,9 @@ use taffy::AbsoluteAxis;
 use crate::{
     BaseDocument,
     node::{ScrollbarRef, SpecialElementData},
-    scrolling::{FlingState, ScrollAnimationState},
+    scrolling::{
+        FlingState, MAX_FLING_DP_PER_SEC, MIN_FLING_DP_PER_SEC, ScrollAnimationState, fling_curve,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,7 +118,7 @@ impl PanState {
         (dx, dy)
     }
 
-    fn generate_fling(&self, time: Timestamp) -> Option<FlingState> {
+    fn generate_fling(&self, time: Timestamp, scale: f64) -> Option<FlingState> {
         // Generate "fling"
         if let Some(last_sample) = self.samples.back()
             && time >= last_sample.time
@@ -136,28 +138,34 @@ impl PanState {
                 let (pan_x, pan_y) = self
                     .samples
                     .iter()
-                    .skip(idx)
+                    // The first sample's delta happened *before* its timestamp, so it is not
+                    // part of the movement measured over `pan_time`.
+                    .skip(idx + 1)
                     .fold((0.0, 0.0), |(dx, dy), sample| {
                         (dx + sample.dx as f64, dy + sample.dy as f64)
                     });
 
-                let x_velocity = if pan_x.abs() > pan_y.abs() {
-                    pan_x / pan_time
+                // Only the dominant axis flings. Pixels per millisecond -> per second.
+                let (vx, vy) = if pan_x.abs() > pan_y.abs() {
+                    (pan_x / pan_time * 1000.0, 0.0)
                 } else {
-                    0.0
+                    (0.0, pan_y / pan_time * 1000.0)
                 };
-
-                let y_velocity = if pan_y.abs() > pan_x.abs() {
-                    pan_y / pan_time
-                } else {
-                    0.0
-                };
+                let speed = vx.abs().max(vy.abs());
+                if speed < MIN_FLING_DP_PER_SEC * scale {
+                    return None;
+                }
+                let speed = speed.min(MAX_FLING_DP_PER_SEC * scale);
+                let (distance, duration_ms) = fling_curve(speed, scale);
 
                 return Some(FlingState {
                     target: self.target,
-                    last_seen_time: time,
-                    x_velocity: x_velocity * 2.0,
-                    y_velocity: y_velocity * 2.0,
+                    start_time: time,
+                    total_x: distance * vx.signum() * f64::from(vx != 0.0),
+                    total_y: distance * vy.signum() * f64::from(vy != 0.0),
+                    duration_ms,
+                    applied_x: 0.0,
+                    applied_y: 0.0,
                 });
             }
         }
@@ -608,7 +616,7 @@ pub(crate) fn handle_pointerup(
 
     if let DragMode::Panning(state) = &drag_mode
         && !default_prevented
-        && let Some(fling) = state.generate_fling(timestamp)
+        && let Some(fling) = state.generate_fling(timestamp, doc.viewport().scale_f64())
     {
         doc.scroll_animation = ScrollAnimationState::Fling(fling);
         doc.shell_provider.request_redraw();

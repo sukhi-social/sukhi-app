@@ -42,7 +42,7 @@ pub fn hoisted_child_position(tree: &NodeTree, sc_root_id: NodeId, child_id: Nod
     // A fixed box contained by a transformed ancestor scrolls with it.
     if child.position() == Position::Fixed
         && let Some(cb) = current.and_then(|id| tree.get(id))
-        && cb.is_root_element_or_document()
+        && cb.is_root_element()
     {
         let scroll_offset = *cb.scroll_offset();
         let viewport_scroll = tree.viewport_scroll();

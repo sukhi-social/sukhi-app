@@ -61,6 +61,10 @@ pub(crate) const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "
 #[cfg(all(target_os = "android", feature = "android-activity"))]
 pub fn android_main(android_app: dioxus_native::AndroidApp) {
     if let Some(dir) = android_app.internal_data_path() {
+        // The HTTP cache lives next to the shell's other private files (Android has no
+        // HOME / XDG dirs for the default location). Set before any thread starts.
+        // SAFETY: runs first thing in `android_main`, before this process spawns threads of its own.
+        unsafe { std::env::set_var("BLITZ_HTTP_CACHE_DIR", dir.join("http-cache")) };
         let _ = SHELL_FILES_DIR.set(dir);
     }
     dioxus_native::set_android_app(android_app);

@@ -40,6 +40,11 @@ type RequestBuilder = reqwest::RequestBuilder;
 
 #[cfg(feature = "cache")]
 fn get_cache_path() -> std::path::PathBuf {
+    // The embedding app can name the directory (the Android shell has no HOME or XDG dirs, so
+    // the default below would find nothing there).
+    if let Some(dir) = std::env::var_os("BLITZ_HTTP_CACHE_DIR").filter(|d| !d.is_empty()) {
+        return std::path::PathBuf::from(dir);
+    }
     // iOS apps are sandboxed with a per-app Caches directory, and the sandbox
     // only permits paths that case-match its canonical layout, so the
     // ProjectDirs convention (a mixed-case bundle-id directory) cannot be
@@ -53,9 +58,9 @@ fn get_cache_path() -> std::path::PathBuf {
     let path = {
         use directories::ProjectDirs;
         ProjectDirs::from("com", "DioxusLabs", "Blitz")
-            .expect("Failed to find cache directory")
-            .cache_dir()
-            .to_owned()
+            .map(|dirs| dirs.cache_dir().to_owned())
+            // No home directory (a bare container, say): keep the cache, just somewhere temporary.
+            .unwrap_or_else(|| std::env::temp_dir().join("blitz-http-cache"))
     };
     #[cfg(feature = "tracing")]
     tracing::info!(path = ?path.display(), "Using cache dir");

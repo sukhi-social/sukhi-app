@@ -654,14 +654,13 @@ fn fixed_boxes_scroll_only_with_a_non_viewport_containing_block() {
 
         // The boxes stay at the same viewport position after scrolling.
         doc.set_viewport_scroll(blitz_dom::Point { x: 0.0, y: 30.0 });
-        // `hit` takes document coordinates: a pointer at viewport y=60 is at 60 + scroll.
         assert_eq!(
-            hit(&doc, 20.0, 90.0),
+            hit(&doc, 20.0, 60.0),
             g0,
             "z-auto fixed under viewport scroll ({incremental})"
         );
         assert_eq!(
-            hit(&doc, 60.0, 90.0),
+            hit(&doc, 60.0, 60.0),
             g1,
             "z-index fixed under viewport scroll ({incremental})"
         );
@@ -727,7 +726,7 @@ fn z_indexed_fixed_box_stays_on_screen_when_the_viewport_scrolls() {
 
         // The scene is translated by -scroll; the box must be shifted back by +scroll.
         assert_eq!(scrolled.1, at_rest.1 + 300.0, "incremental={incremental}");
-        // And a pointer on the bar (document coordinates = viewport + scroll) still hits it.
-        assert_eq!(hit(&doc, 20.0, 380.0 + 300.0), nav, "incremental={incremental}");
+        // And a pointer on the bar (viewport coordinates) still hits it.
+        assert_eq!(hit(&doc, 20.0, 380.0), nav, "incremental={incremental}");
     }
 }

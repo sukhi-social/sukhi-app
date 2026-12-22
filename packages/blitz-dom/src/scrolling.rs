@@ -114,16 +114,45 @@ pub(crate) struct ScrollRequest {
 }
 
 /// State driving a fling: the scroll which continues, decelerating, after a touch pan
-/// is released with some velocity.
+/// is released with some velocity. The path is fixed at release (Android `OverScroller`
+/// model, see [`fling_curve`]): `p(t) = D * (1 - (1 - t/T)^FLING_EXPONENT)`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FlingState {
     pub(crate) target: NodeId,
-    /// The time the fling was last advanced to: the release time of the pan which started
-    /// it, then the time of each frame which has integrated it.
-    pub(crate) last_seen_time: Timestamp,
-    /// Velocity in CSS pixels per millisecond.
-    pub(crate) x_velocity: f64,
-    pub(crate) y_velocity: f64,
+    /// The release time of the pan which started the fling.
+    pub(crate) start_time: Timestamp,
+    pub(crate) total_x: f64,
+    pub(crate) total_y: f64,
+    pub(crate) duration_ms: f64,
+    /// How much of the total has been applied so far.
+    pub(crate) applied_x: f64,
+    pub(crate) applied_y: f64,
+}
+
+pub(crate) const FLING_EXPONENT: f64 = 2.85;
+/// Below this release speed (dp per second) there is no fling, only the drag itself.
+pub(crate) const MIN_FLING_DP_PER_SEC: f64 = 50.0;
+/// Release speeds above this (dp per second) are capped.
+pub(crate) const MAX_FLING_DP_PER_SEC: f64 = 8000.0;
+
+/// How far and for how long a fling of `speed` (physical px per second) travels, using Android's
+/// `OverScroller` model: friction 0.015, deceleration rate `ln 0.78 / ln 0.9`. Distance grows
+/// faster than speed (a slow flick stops almost at once, a fast one glides), which is what people
+/// expect from a phone. Returns `(distance_px, duration_ms)`; `scale` is the device pixel ratio.
+pub(crate) fn fling_curve(speed: f64, scale: f64) -> (f64, f64) {
+    const FRICTION: f64 = 0.015;
+    const INFLEXION: f64 = 0.35;
+    const GRAVITY: f64 = 9.80665;
+    const INCHES_PER_METER: f64 = 39.37;
+    const PHYSICAL_COEFF_SCALE: f64 = 0.84;
+    let decel_rate = (0.78f64).ln() / (0.9f64).ln();
+    let decel_minus_one = decel_rate - 1.0;
+    // 160 dpi is the baseline density, so `ppi = 160 * scale`.
+    let physical_coeff = GRAVITY * INCHES_PER_METER * 160.0 * scale * PHYSICAL_COEFF_SCALE;
+    let l = (INFLEXION * speed / (FRICTION * physical_coeff)).ln();
+    let distance = FRICTION * physical_coeff * (decel_rate / decel_minus_one * l).exp();
+    let duration_ms = 1000.0 * (l / decel_minus_one).exp();
+    (distance, duration_ms)
 }
 
 /// State driving a smooth (animated) scroll towards a target offset. Used for
@@ -896,24 +925,22 @@ impl BaseDocument {
         let now = self.frame_time();
         match &mut self.scroll_animation {
             ScrollAnimationState::Fling(fling_state) => {
-                let time_diff_ms = (now - fling_state.last_seen_time).as_secs_f64() * 1000.0;
-                if time_diff_ms == 0.0 {
-                    return;
-                }
+                let elapsed_ms = (now - fling_state.start_time).as_secs_f64() * 1000.0;
+                let progress = (elapsed_ms / fling_state.duration_ms).clamp(0.0, 1.0);
+                let eased = 1.0 - (1.0 - progress).powf(FLING_EXPONENT);
 
-                // 0.95 @ 60fps normalized to actual frame times
-                let deceleration = 0.95f64.powf(time_diff_ms / 16.66666);
+                let want_x = fling_state.total_x * eased;
+                let want_y = fling_state.total_y * eased;
+                let dx = want_x - fling_state.applied_x;
+                let dy = want_y - fling_state.applied_y;
+                fling_state.applied_x = want_x;
+                fling_state.applied_y = want_y;
+                let target = fling_state.target;
 
-                fling_state.x_velocity *= deceleration;
-                fling_state.y_velocity *= deceleration;
-                fling_state.last_seen_time = now;
-                let fling_state = fling_state.clone();
-
-                let dx = fling_state.x_velocity * time_diff_ms;
-                let dy = fling_state.y_velocity * time_diff_ms;
-
-                self.scroll_chain_by(Some(fling_state.target), dx, dy, now);
-                if fling_state.x_velocity.abs() < 0.1 && fling_state.y_velocity.abs() < 0.1 {
+                let moved = self.scroll_chain_by(Some(target), dx, dy, now);
+                // Stop at the end of the animation, or as soon as it hits the edge of the
+                // content (nothing moved), instead of idling for the rest of its duration.
+                if progress >= 1.0 || (!moved && (dx != 0.0 || dy != 0.0)) {
                     self.scroll_animation = ScrollAnimationState::None;
                 }
             }
@@ -941,5 +968,41 @@ impl BaseDocument {
                 // Do nothing
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod fling_tests {
+    use super::*;
+
+    const SCALE: f64 = 2.8125; // the Galaxy A54 (450 dpi)
+
+    #[test]
+    fn fling_curve_matches_android_over_scroller() {
+        // Reference values computed from the OverScroller formulas at 450 dpi.
+        let (d, t) = fling_curve(10_000.0, SCALE);
+        assert!((d - 4950.0).abs() < 60.0, "fast flick distance {d}");
+        assert!((t - 1413.0).abs() < 15.0, "fast flick duration {t}");
+        let (d, t) = fling_curve(2_400.0, SCALE);
+        assert!((d - 415.0).abs() < 10.0, "slow flick distance {d}");
+        assert!((t - 494.0).abs() < 8.0, "slow flick duration {t}");
+    }
+
+    #[test]
+    fn fling_starts_at_release_velocity() {
+        // p'(0) = D * N / T must equal the release speed, so nothing jumps when the finger lifts.
+        for speed in [600.0, 2_400.0, 6_000.0, 10_000.0, 20_000.0] {
+            let (d, t) = fling_curve(speed, SCALE);
+            let v0 = d * FLING_EXPONENT / (t / 1000.0);
+            assert!((v0 / speed - 1.0).abs() < 0.03, "speed {speed}: starts at {v0}");
+        }
+    }
+
+    #[test]
+    fn slower_flicks_stop_sooner_than_proportionally() {
+        let (d_slow, t_slow) = fling_curve(1_000.0, SCALE);
+        let (d_fast, t_fast) = fling_curve(4_000.0, SCALE);
+        assert!(d_fast / d_slow > 4.0, "distance grows faster than speed");
+        assert!(t_fast > t_slow);
     }
 }

@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [features]
 default = ["android-activity", "skia", "cookies", "cache", "screenshot", "apple-font-embolden", "scrollbars", "mimalloc", "devtools", "embedded-devtools-frontend"]
-android-defaults = ["android-activity", "skia", "cookies"]
+android-defaults = ["android-activity", "skia", "cookies", "cache"]
 # Android only: run in a `NativeActivity`. Currently required on Android.
 android-activity = ["dioxus-native/winit", "dep:android-activity"]
 
