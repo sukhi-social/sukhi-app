@@ -60,6 +60,7 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
 
     Scaffold(
         containerColor = Paper,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0), // each screen pads its own status bar; Scaffold adding it too doubled the top gap
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             if (top !is Screen.Viewer) SukhiNavBar(
@@ -89,7 +90,7 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
                 null -> when (tab) {
                     Tab.Today -> TodayScreen(vm, go = { tab = it })
                     Tab.Home -> HomeScreen(vm, openUrl)
-                    Tab.Rooms -> { LaunchedEffect(Unit) { vm.rooms.refresh() }; Column { TopBar("ふたりの部屋", null); FeedList(vm.rooms, Modifier.weight(1f), empty = "まだ部屋はありません") { c -> RoomRow(c) { c.last_status?.let(vm::openThread) } } } }
+                    Tab.Rooms -> { LaunchedEffect(Unit) { vm.rooms.refresh() }; Column { TopBar("ふたりの部屋", null); FeedList(vm.rooms, Modifier.weight(1f), empty = "まだ部屋はありません") { c -> RoomRow(c, vm) { c.last_status?.let(vm::openThread) } } } }
                     Tab.Notifications -> NotificationsScreen(vm)
                 }
             }
@@ -165,8 +166,8 @@ private fun TodayScreen(vm: AppViewModel, go: (Tab) -> Unit) {
 }
 
 @Composable
-private fun RoomRow(c: Conversation, click: () -> Unit) {
-    val other = c.accounts.firstOrNull()
+private fun RoomRow(c: Conversation, vm: AppViewModel, click: () -> Unit) {
+    val other = c.accounts.firstOrNull()?.let(vm::withEmojis)
     Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(other?.avatar.orEmpty())
         Spacer(Modifier.width(12.dp))
@@ -200,7 +201,10 @@ private fun NotificationRow(n: Notification, unread: Boolean, vm: AppViewModel) 
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Row { EmojiText(n.account.name, n.account.emojis, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f, fill = false)); Text(" $what", style = MaterialTheme.typography.bodyMedium, maxLines = 2) }
+            // Name on its own line: beside the sentence it was squeezed down to "…" when the name was long or all emoji.
+            val who = vm.withEmojis(n.account)
+            EmojiText(who.name, who.emojis, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(what, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
             n.status?.let { Text(htmlToText(it.content), color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
             Text(ago(n.created_at), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
             if (n.type == "follow_request") Row(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {

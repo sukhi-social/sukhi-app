@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil.imageLoader
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -24,6 +25,8 @@ class Feed<T>(private val scope: CoroutineScope, private val idOf: (T) -> String
     var loaded by mutableStateOf(false); private set
     private var cursor: String? = null
     var onRefreshed: (() -> Unit)? = null
+    /** Called with each batch of new items as soon as it arrives (used to warm image caches). */
+    var onFresh: ((List<T>) -> Unit)? = null
 
     fun refresh() = run(reset = true)
     fun more() { if (!ended && !loading && items.isNotEmpty()) run(reset = false) }
@@ -44,6 +47,7 @@ class Feed<T>(private val scope: CoroutineScope, private val idOf: (T) -> String
                 if (fresh.isEmpty() || page.next == null) ended = true
                 cursor = page.next
                 items.addAll(fresh)
+                onFresh?.invoke(fresh)
                 loaded = true
                 if (reset) onRefreshed?.invoke()
             } catch (e: Exception) {
@@ -82,7 +86,36 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     var limits by mutableStateOf(Limits()); private set
     var toast by mutableStateOf<String?>(null)
 
-    fun <T> feed(idOf: (T) -> String, fetch: suspend (String?) -> Page<T>) = Feed(viewModelScope, idOf, fetch)
+    fun <T> feed(idOf: (T) -> String, fetch: suspend (String?) -> Page<T>) =
+        Feed(viewModelScope, idOf, fetch).also { f -> f.onFresh = { batch -> prefetch(batch) } }
+
+    // Prefetch: fetch the small images a batch of items will need before they scroll into view.
+    private val warmed = HashSet<String>()
+    private val prefetchGate = kotlinx.coroutines.sync.Semaphore(4)
+
+    private fun prefetch(batch: List<Any?>) {
+        val emoji = LinkedHashSet<String>(); val images = LinkedHashSet<String>()
+        fun acct(a: Account?) { a ?: return; images += a.avatar; a.emojis.forEach { emoji += it.url } }
+        fun status(s: Status?) {
+            s ?: return
+            acct(s.account); s.emojis.forEach { emoji += it.url }; s.poll?.emojis?.forEach { emoji += it.url }
+            s.media_attachments.take(4).forEach { m -> if (m.type != "audio") (m.preview_url ?: m.url).takeIf { it.isNotBlank() }?.let { images += it } }
+            s.card?.image?.let { images += it }
+            status(s.reblog)
+        }
+        batch.forEach { x ->
+            when (x) {
+                is Status -> status(x)
+                is Notification -> { acct(x.account); status(x.status) }
+                is Conversation -> { x.accounts.forEach(::acct); status(x.last_status) }
+            }
+        }
+        val ctx = app
+        // Keep only URLs not warmed before.
+        synchronized(warmed) { emoji.retainAll { warmed.add(it) }; images.retainAll { warmed.add(it) } }
+        emoji.forEach { u -> viewModelScope.launch { prefetchGate.acquire(); try { social.sukhi.shell.ui.EmojiCache.load(ctx, u) } finally { prefetchGate.release() } } }
+        images.forEach { u -> if (u.isNotBlank()) ctx.imageLoader.enqueue(coil.request.ImageRequest.Builder(ctx).data(u).build()) }
+    }
 
     val home = feed<Status>({ it.id }) { api.home(it) }
     val local = feed<Status>({ it.id }) { api.publicTimeline(true, it) }
@@ -151,6 +184,19 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         store.logout(); loggedIn = false; me = null; seenNotif = null
         listOf(home, local, federated, notifications, rooms).forEach { it.clear() }
         stack.clear(); patches.clear(); composing = null
+    }
+
+    /**
+     * Some lists (conversations) send accounts without their custom emoji, which leaves ":name:" showing.
+     * Fetch the full account once and show that when it arrives.
+     */
+    private val fullAccounts = mutableStateMapOf<String, Account>()
+    private val loadingAccounts = HashSet<String>()
+    fun withEmojis(a: Account): Account {
+        if (a.emojis.isNotEmpty() || !a.display_name.contains(':')) return a
+        fullAccounts[a.id]?.let { return it }
+        if (loadingAccounts.add(a.id)) viewModelScope.launch { runCatching { api.account(a.id) }.onSuccess { fullAccounts[a.id] = it } }
+        return a
     }
 
     // navigation

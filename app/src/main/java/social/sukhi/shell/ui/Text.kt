@@ -14,7 +14,26 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.text.HtmlCompat
-import coil.compose.AsyncImage
+import android.content.Context
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.drawable.toBitmap
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import java.time.Duration
 import java.time.Instant
 import social.sukhi.shell.data.Emoji
@@ -72,7 +91,7 @@ fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, S
                 val code = m.groupValues[1]
                 used.getOrPut(code) {
                     InlineTextContent(Placeholder(1.3.em, 1.3.em, PlaceholderVerticalAlign.TextCenter)) {
-                        AsyncImage(model = byCode[code]!!.url, contentDescription = ":$code:", modifier = Modifier.fillMaxSize())
+                        EmojiImage(byCode[code]!!.url, code)
                     }
                 }
                 appendInlineContent(code, m.value)
@@ -101,4 +120,46 @@ fun EmojiText(text: String, emojis: List<Emoji>, modifier: Modifier = Modifier, 
               color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, fontSize: TextUnit = TextUnit.Unspecified, maxLines: Int = 1) {
     val r = remember(text, emojis) { buildRich(text, emojis, emptyList()) {} }
     Text(r.text, inlineContent = r.inline, modifier = modifier, fontWeight = fontWeight, color = color, fontSize = fontSize, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+
+/**
+ * Custom emoji are the same few images repeated all over a screen. Coil 2 doesn't merge requests
+ * that are in flight at once, so each copy was fetched on its own. This loads each URL once, shares
+ * the pending load between every caller, and keeps the decoded bitmap.
+ */
+object EmojiCache {
+    private val done = LruCache<String, ImageBitmap>(400)
+    private val pending = HashMap<String, Deferred<ImageBitmap?>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun peek(url: String): ImageBitmap? = done.get(url)
+
+    suspend fun load(ctx: Context, url: String): ImageBitmap? {
+        done.get(url)?.let { return it }
+        val app = ctx.applicationContext
+        var mine: Deferred<ImageBitmap?>? = null
+        val d = synchronized(pending) {
+            pending.getOrPut(url) {
+                scope.async(start = CoroutineStart.LAZY) { fetch(app, url) }.also { mine = it }
+            }
+        }
+        mine?.start()
+        return d.await()
+    }
+
+    private suspend fun fetch(ctx: Context, url: String): ImageBitmap? = try {
+        val req = ImageRequest.Builder(ctx).data(url).size(128).allowHardware(false).build()
+        (ctx.imageLoader.execute(req) as? SuccessResult)?.drawable?.toBitmap()?.asImageBitmap()?.also { done.put(url, it) }
+    } catch (e: Exception) { null } finally {
+        synchronized(pending) { pending.remove(url) }
+    }
+}
+
+@Composable
+private fun EmojiImage(url: String, code: String) {
+    val ctx = LocalContext.current
+    var bmp by remember(url) { mutableStateOf(EmojiCache.peek(url)) }
+    LaunchedEffect(url) { if (bmp == null) bmp = EmojiCache.load(ctx, url) }
+    bmp?.let { Image(it, ":$code:", Modifier.fillMaxSize()) }
 }
