@@ -141,6 +141,19 @@ data class Status(
     val reactions: List<Reaction> = emptyList(),
 )
 
+/** A custom emoji of this server, for the reaction picker. */
+@Serializable
+data class CustomEmoji(
+    val shortcode: String,
+    val url: String = "",
+    val static_url: String? = null,
+    val visible_in_picker: Boolean = true,
+    val category: String? = null,
+    val aliases: List<String> = emptyList(),
+) {
+    val image: String get() = static_url?.takeIf { it.isNotBlank() } ?: url
+}
+
 /** One emoji reaction on a post: a Unicode glyph, or a custom one (":blobcat@host:") with its image. */
 @Serializable
 data class Reaction(

@@ -98,12 +98,15 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                         }
                     }
                 }
-                Reactions(s.reactions)
+                Reactions(s.reactions) { r -> vm.react(s, r.name, !r.me) }
                 // the bookmark goes to the far end, as on the web: it is for you, not a reply to them.
                 Row(Modifier.fillMaxWidth().offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
                     ActChip(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
                     ActChip(Icons.Outlined.Repeat, s.reblogs_count, s.reblogged, "ブースト") { vm.toggle(s, "boost") }
                     ActChip(if (s.favourited) Icons.Filled.Star else Icons.Outlined.StarBorder, s.favourites_count, s.favourited, "お気に入り") { vm.toggle(s, "fav") }
+                    var picking by remember(s.id) { mutableStateOf(false) }
+                    ActChip(Icons.Outlined.AddReaction, 0, false, "リアクション") { picking = true }
+                    if (picking) ReactionPicker(vm, { name -> vm.react(s, name, true) }) { picking = false }
                     Spacer(Modifier.weight(1f))
                     ActChip(if (s.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, 0, s.bookmarked, "ブックマーク") { vm.toggle(s, "bookmark") }
                 }
@@ -116,11 +119,11 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
 /** Emoji reactions (custom ones drawn from their image), in the server's order: most first. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Reactions(list: List<Reaction>) {
+private fun Reactions(list: List<Reaction>, toggle: (Reaction) -> Unit) {
     if (list.isEmpty()) return
     FlowRow(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s1), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
         list.forEach { r ->
-            ReactionChip(r.count, r.me, r.label) {
+            ReactionChip(r.count, r.me, r.label, onClick = { toggle(r) }) {
                 val img = r.image
                 when {
                     r.custom && img != null -> Box(Modifier.size(20.dp)) { EmojiImage(img, r.label) }

@@ -72,6 +72,11 @@ class Store(ctx: Context) {
     }
     fun dropDraft(key: String) { if (key in drafts) drafts = drafts - key }
 
+    /** Emoji this account reacted with lately, newest first. */
+    var recentReactions: List<String>
+        get() = p.getString(k("recent_reactions"), null)?.let { runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull() }.orEmpty()
+        set(v) = p.edit().putString(k("recent_reactions"), json.encodeToString(ListSerializer(String.serializer()), v)).apply()
+
     /** Keep [a] with the token in use, and make it the account in use. */
     fun keep(a: Account) {
         val t = token ?: return
@@ -97,7 +102,7 @@ class Store(ctx: Context) {
     /** Sign the account in use out. Returns another account to use, if there is one. */
     fun forget(): SavedAccount? {
         val id = activeId
-        p.edit().remove("token").remove(k("seen_notif")).remove(k("pushed_notif")).remove(k("drafts")).remove("active").apply()
+        p.edit().remove("token").remove(k("seen_notif")).remove(k("pushed_notif")).remove(k("drafts")).remove(k("recent_reactions")).remove("active").apply()
         accounts = accounts.filter { it.id != id }
         return accounts.firstOrNull()
     }

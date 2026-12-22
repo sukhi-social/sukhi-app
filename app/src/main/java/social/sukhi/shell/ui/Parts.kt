@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -174,11 +175,16 @@ fun ChoiceRow(icon: ImageVector?, title: String, sub: String?, onClick: () -> Un
  * one you added on a darker wash with a firmer edge. Read aloud as "blobcat 3".
  */
 @Composable
-fun ReactionChip(count: Int, me: Boolean, label: String, emoji: @Composable () -> Unit) {
+fun ReactionChip(count: Int, me: Boolean, label: String, onClick: (() -> Unit)? = null, emoji: @Composable () -> Unit) {
     val c = SukhiTheme.colors
     Row(
-        Modifier.clearAndSetSemantics { contentDescription = "$label $count" + if (me) "、自分も" else "" }
+        Modifier.clearAndSetSemantics {
+            contentDescription = "$label $count" + if (me) "、自分も" else ""
+            if (onClick != null) onClick(if (me) "外す" else "自分も付ける") { onClick(); true }
+        }
+            .let { if (onClick != null) it.minimumInteractiveComponentSize() else it }
             .height(28.dp).clip(Radius.pill)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .background(if (me) c.fillActive else c.fillSoft)
             .border(1.dp, if (me) c.fillActiveEdge else Color.Transparent, Radius.pill)
             .padding(horizontal = Space.s2),

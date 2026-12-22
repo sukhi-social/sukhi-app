@@ -183,7 +183,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             runCatching { api.me() }
                 .onSuccess { a ->
                     if (store.token != asked) return@onSuccess
-                    me = a; store.keep(a); accounts = store.accounts; seenNotif = store.seenNotif
+                    me = a; store.keep(a); accounts = store.accounts; seenNotif = store.seenNotif; recentReactions = store.recentReactions
                     // Home opens with the filter you saved, unless you have already picked one here.
                     val d = TimelineFilter.parse(a.source?.home_filter)
                     if (!homeFilterTouched && d != filters[0]) { filters[0] = d; home.clear(); home.refresh() }
@@ -242,6 +242,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     private fun reset() {
         me = null; seenNotif = store.seenNotif
         homeFilterTouched = false; for (i in filters.indices) filters[i] = emptySet()
+        recentReactions = store.recentReactions
         listOf(home, local, federated, notifications, rooms).forEach { it.clear() }
         stack.clear(); patches.clear(); deleted.clear(); composing = null
     }
@@ -318,6 +319,28 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun report(a: Account, s: Status?, comment: String, done: (Boolean) -> Unit) = viewModelScope.launch {
         try { api.report(a.id, s?.id, comment.trim()); toast = "通報しました"; done(true) }
         catch (e: Exception) { toast = e.message ?: "通報できませんでした"; done(false) }
+    }
+
+    // Emoji reactions.
+    var customEmojis by mutableStateOf<List<CustomEmoji>>(emptyList()); private set
+    private var emojisLoading = false
+    var recentReactions by mutableStateOf(store.recentReactions); private set
+
+    fun loadCustomEmojis() {
+        if (customEmojis.isNotEmpty() || emojisLoading) return
+        emojisLoading = true
+        viewModelScope.launch {
+            runCatching { api.customEmojis() }.onSuccess { list -> customEmojis = list.filter { it.visible_in_picker } }
+            emojisLoading = false
+        }
+    }
+
+    /** React to [s] with [name] (or take it back). The server answers with the post as it is now. */
+    fun react(s: Status, name: String, on: Boolean) = viewModelScope.launch {
+        try {
+            updated(api.react(s.id, name, on))
+            if (on) { recentReactions = (listOf(name) + recentReactions.filter { it != name }).take(16); store.recentReactions = recentReactions }
+        } catch (e: Exception) { toast = e.message ?: "リアクションできませんでした" }
     }
 
     // Drafts (see ComposeDraft).
