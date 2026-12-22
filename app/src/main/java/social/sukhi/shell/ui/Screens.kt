@@ -7,6 +7,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -271,7 +273,8 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
     val ctx = LocalContext.current
     var vMenu by remember { mutableStateOf(false) }
     val names = mapOf("public" to "公開", "unlisted" to "未収載", "private" to "フォロワーのみ", "direct" to "指名した人だけ")
-    Column(Modifier.fillMaxSize()) {
+    // The rows grew past one screen (more so with large text), so the whole page scrolls.
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         TopBar("設定", vm::pop)
         vm.me?.let { me ->
             Row(Modifier.fillMaxWidth().clickable { vm.openProfile(me) }.padding(Space.s4), verticalAlignment = Alignment.CenterVertically) {
