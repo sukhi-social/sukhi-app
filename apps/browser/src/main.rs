@@ -284,7 +284,7 @@ fn app() -> Element {
                     let dir = lobby_dir();
                     let origin = lobby::origin(&dir);
                     let tab = active_tab(tabs, active_tab_id());
-                    dioxus_core::spawn_forever(async move {
+                    dioxus_vdom::spawn_forever(async move {
                         if login::complete(&dir, &origin, got.trim()).await {
                             if let Ok(url) = Url::parse(&format!("{origin}/today")) {
                                 tab.navigate(Request::get(url));

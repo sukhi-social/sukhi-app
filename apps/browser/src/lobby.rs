@@ -200,7 +200,7 @@ pub fn LobbyView(rel: Release, dir: PathBuf) -> Element {
             choose(&dir, &rel, true);
             *LOBBY.write() = Lobby::Hidden;
             let v = rel.version.clone();
-            dioxus_core::spawn_forever(async move { say(format!("アップデートしました(バージョン {v})")).await });
+            dioxus_vdom::spawn_forever(async move { say(format!("アップデートしました(バージョン {v})")).await });
         }
     };
     let on_later = {

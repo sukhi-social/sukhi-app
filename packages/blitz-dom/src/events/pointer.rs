@@ -758,7 +758,7 @@ pub(crate) fn handle_click(
                 // sibling `role="menu"` panel (hidden by the page's `x-cloak`).
                 _ if el.attr(markup5ever::LocalName::from("aria-haspopup")).is_some() => {
                     if doc.toggle_aria_popup(node_id) {
-                        break 'matched true;
+                        break 'matched;
                     }
                 }
                 // Clicking labels triggers click, and possibly input event, of associated input
