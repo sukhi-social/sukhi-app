@@ -1,0 +1,86 @@
+package social.sukhi.shell.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Emoji(val shortcode: String, val url: String = "")
+
+@Serializable
+data class Account(
+    val id: String,
+    val username: String = "",
+    val acct: String = "",
+    val display_name: String = "",
+    val avatar: String = "",
+    val url: String = "",
+    val note: String = "",
+    val emojis: List<Emoji> = emptyList(),
+) {
+    val name: String get() = display_name.ifBlank { username }
+}
+
+@Serializable
+data class Media(
+    val id: String,
+    val type: String = "image",
+    val url: String = "",
+    val preview_url: String? = null,
+    val description: String? = null,
+)
+
+@Serializable
+data class Card(
+    val url: String = "",
+    val title: String = "",
+    val description: String = "",
+    val image: String? = null,
+    val provider_name: String = "",
+)
+
+@Serializable
+data class Status(
+    val id: String,
+    val created_at: String = "",
+    val content: String = "",
+    val spoiler_text: String = "",
+    val sensitive: Boolean = false,
+    val visibility: String = "public",
+    val account: Account,
+    val reblog: Status? = null,
+    val media_attachments: List<Media> = emptyList(),
+    val card: Card? = null,
+    val url: String? = null,
+    val in_reply_to_id: String? = null,
+    val replies_count: Int = 0,
+    val reblogs_count: Int = 0,
+    val favourites_count: Int = 0,
+    val favourited: Boolean = false,
+    val reblogged: Boolean = false,
+    val bookmarked: Boolean = false,
+)
+
+@Serializable
+data class Notification(
+    val id: String,
+    val type: String,
+    val created_at: String = "",
+    val account: Account,
+    val status: Status? = null,
+)
+
+@Serializable
+data class Conversation(
+    val id: String,
+    val unread: Boolean = false,
+    val accounts: List<Account> = emptyList(),
+    val last_status: Status? = null,
+)
+
+@Serializable
+data class StatusContext(val ancestors: List<Status> = emptyList(), val descendants: List<Status> = emptyList())
+
+@Serializable
+data class AppReg(val client_id: String, val client_secret: String)
+
+@Serializable
+data class TokenResp(val access_token: String)

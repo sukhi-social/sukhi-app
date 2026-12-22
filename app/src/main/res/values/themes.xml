@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Sukhi" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFAF4</item>
+        <item name="android:statusBarColor">#FFFAF4</item>
+        <item name="android:navigationBarColor">#FFFAF4</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
