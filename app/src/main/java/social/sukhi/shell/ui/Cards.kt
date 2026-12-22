@@ -60,6 +60,7 @@ fun RichBody(html: String, emojis: List<Emoji>, onLink: (String) -> Unit, maxLin
     Text(r.text, inlineContent = r.inline, style = MaterialTheme.typography.bodyLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread: Boolean = false) {
     if (vm.isDeleted(s0)) return
@@ -93,14 +94,26 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
             Column(Modifier.weight(1f)) {
                 // who and when on one line, as on the web: the name keeps its place (up to half),
                 // the @handle gives way first, the time stays at the right.
-                Row(Modifier.clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).clickable { vm.openProfile(s.account) }, verticalAlignment = Alignment.CenterVertically) {
-                        EmojiText(s.account.name, s.account.emojis, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("@${s.account.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                val big = bigText
+                Row(Modifier.clearAndSetSemantics {}, verticalAlignment = if (big) Alignment.Top else Alignment.CenterVertically) {
+                    val time = ago(s.created_at) + if (s.edited_at != null) "・編集済み" else ""
+                    if (big) Column(Modifier.weight(1f).clickable { vm.openProfile(s.account) }) {
+                        // large text: the name has the first line to itself, the handle and time the next
+                        EmojiText(s.account.name, s.account.emojis, fontWeight = FontWeight.Bold, maxLines = 2)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("@${s.account.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            visibilityIcon(s.visibility)?.let { Icon(it, null, tint = Muted, modifier = Modifier.padding(start = Space.s1).size(14.dp)) }
+                            Text(time, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, modifier = Modifier.padding(start = Space.s1))
+                        }
+                    } else {
+                        Row(Modifier.weight(1f).clickable { vm.openProfile(s.account) }, verticalAlignment = Alignment.CenterVertically) {
+                            EmojiText(s.account.name, s.account.emojis, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("@${s.account.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        }
+                        visibilityIcon(s.visibility)?.let { Icon(it, null, tint = Muted, modifier = Modifier.padding(start = Space.s1).size(14.dp)) }
+                        Text(time, color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.s1))
                     }
-                    visibilityIcon(s.visibility)?.let { Icon(it, null, tint = Muted, modifier = Modifier.padding(start = Space.s1).size(14.dp)) }
-                    Text(ago(s.created_at) + if (s.edited_at != null) "・編集済み" else "", color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.s1))
                     StatusMenu(s, vm, openUrl, menuOpen) { menuOpen = it }
                 }
                 Column(Modifier.clearAndSetSemantics {}) {
@@ -123,13 +136,21 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                 Column(Modifier.clearAndSetSemantics {}) {
                 Reactions(s.reactions) { r -> vm.react(s, r.name, !r.me) }
                 // the bookmark goes to the far end, as on the web: it is for you, not a reply to them.
-                Row(Modifier.fillMaxWidth().offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
+                val chips: @Composable () -> Unit = {
                     ActChip(Icons.Outlined.ChatBubbleOutline, s.replies_count, false, "返信") { vm.compose(s) }
                     ActChip(Icons.Outlined.Repeat, s.reblogs_count, s.reblogged, "ブースト") { vm.toggle(s, "boost") }
                     ActChip(if (s.favourited) Icons.Filled.Star else Icons.Outlined.StarBorder, s.favourites_count, s.favourited, "お気に入り") { vm.toggle(s, "fav") }
                     ActChip(Icons.Outlined.AddReaction, 0, false, "リアクション") { picking = true }
-                    Spacer(Modifier.weight(1f))
+                }
+                val mark: @Composable () -> Unit = {
                     ActChip(if (s.bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, 0, s.bookmarked, "ブックマーク") { vm.toggle(s, "bookmark") }
+                }
+                // large text: the chips wrap (the bookmark simply comes last) instead of running off the edge
+                if (big) FlowRow(Modifier.fillMaxWidth().offset(x = (-4).dp)) { chips(); mark() }
+                else Row(Modifier.fillMaxWidth().offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
+                    chips()
+                    Spacer(Modifier.weight(1f))
+                    mark()
                 }
                 }
                 if (picking) ReactionPicker(vm, { name -> vm.react(s, name, true) }) { picking = false }

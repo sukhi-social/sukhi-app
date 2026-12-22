@@ -124,13 +124,17 @@ private fun HomeScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
     var kind by rememberSaveable { mutableIntStateOf(0) }
     val feed = when (kind) { 0 -> vm.home; 1 -> vm.local; else -> vm.federated }
     LaunchedEffect(kind) { feed.ensure() }
-    Column(Modifier.fillMaxSize()) {
-        TopBar("ホーム", null) { IconButton({ vm.push(Screen.Search) }) { Icon(Icons.Outlined.Search, "さがす", tint = Muted) } }
-        var filtering by remember { mutableStateOf(false) }
-        SukhiTabs(listOf("ホーム", "ローカル", "みんな"), kind, { kind = it }) {
-            FilterButton(vm.filters[kind].size, { filtering = true }, Icons.Outlined.Tune)
+    var filtering by remember { mutableStateOf(false) }
+    // The roof and the tabs step aside while you read down, and come back when you scroll up.
+    HidingTop(top = {
+        Column(Modifier.background(Paper)) {
+            TopBar("ホーム", null, statusBar = false) { IconButton({ vm.push(Screen.Search) }) { Icon(Icons.Outlined.Search, "さがす", tint = Muted) } }
+            SukhiTabs(listOf("ホーム", "ローカル", "みんな"), kind, { kind = it }) {
+                FilterButton(vm.filters[kind].size, { filtering = true }, Icons.Outlined.Tune)
+            }
+            Hairline()
         }
-        Hairline()
+    }) { Column(Modifier.fillMaxSize()) {
         val empty = if (vm.filters[kind].isEmpty()) "まだなにもありません" else "この絞りこみに合う投稿は、まだありません"
         val homeState = rememberLazyListState()
         if (kind == 0) HomeMarker(vm, homeState)
@@ -141,8 +145,8 @@ private fun HomeScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
             StatusCard(s, vm, openUrl)
         }
         else FeedList(feed, Modifier.weight(1f), empty = empty) { StatusCard(it, vm, openUrl) }
-        if (filtering) FilterSheet(vm, kind) { filtering = false }
-    }
+    } }
+    if (filtering) FilterSheet(vm, kind) { filtering = false }
 }
 
 /**

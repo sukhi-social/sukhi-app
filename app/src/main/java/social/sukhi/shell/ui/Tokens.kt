@@ -195,3 +195,10 @@ fun SukhiThemeCore(colors: SukhiColors, typography: Typography = sukhiTypography
         MaterialTheme(colorScheme = colors.toScheme(), typography = typography, shapes = SukhiShapes, content = content)
     }
 }
+
+/**
+ * The system's font size is set large (150% or more). Rows that sit side by side at the usual
+ * size then wrap onto more lines rather than clip or squeeze; nothing is made smaller to fit.
+ */
+val bigText: Boolean
+    @Composable @ReadOnlyComposable get() = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f

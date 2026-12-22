@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package social.sukhi.shell.ui
 
 import android.content.Intent
@@ -54,12 +55,12 @@ import social.sukhi.shell.Screen
 import social.sukhi.shell.data.*
 
 @Composable
-fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}) {
+fun TopBar(title: String, onBack: (() -> Unit)?, statusBar: Boolean = true, actions: @Composable RowScope.() -> Unit = {}) {
     // The roof: plain ink and bold, as the web's name in the bar. The orange is kept for what you press.
-    Row(Modifier.fillMaxWidth().background(Paper).statusBarsPadding().heightIn(min = 56.dp).padding(start = if (onBack != null) Space.s1 else Space.s4, end = Space.s1),
+    Row(Modifier.fillMaxWidth().background(Paper).let { if (statusBar) it.statusBarsPadding() else it }.heightIn(min = 56.dp).padding(start = if (onBack != null) Space.s1 else Space.s4, end = Space.s1),
         verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "もどる", tint = Ink) }
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = if (bigText) 2 else 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
     Hairline()
@@ -182,19 +183,24 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
                     }
                     Column(Modifier.padding(horizontal = 16.dp).offset(y = (-20).dp)) {
                         EmojiText(account.name, account.emojis, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(verticalArrangement = Arrangement.Center) {
                             Text("@${account.acct}", color = Muted, fontSize = 14.sp)
                             if (rel?.followed_by == true) Text("　フォローされています", color = Muted, fontSize = 12.sp)
                             if (account.locked) Icon(Icons.Outlined.Lock, null, tint = Muted, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
                         if (account.note.isNotBlank()) { Spacer(Modifier.height(8.dp)); RichBody(account.note, account.emojis, onLink) }
+                        val big = bigText
                         account.fields.filter { it.name.isNotBlank() }.forEach { f ->
-                            Row(Modifier.padding(top = 6.dp)) {
+                            // large text: the label goes above its value instead of in a narrow column beside it
+                            if (big) Column(Modifier.padding(top = 6.dp)) {
+                                Text(f.name, color = Muted, fontSize = 13.sp)
+                                RichBody(f.value, account.emojis, onLink)
+                            } else Row(Modifier.padding(top = 6.dp)) {
                                 Text(f.name, color = Muted, fontSize = 13.sp, modifier = Modifier.width(88.dp))
                                 Box(Modifier.weight(1f)) { RichBody(f.value, account.emojis, onLink) }
                             }
                         }
-                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             Text("${account.statuses_count} 投稿", fontSize = 13.sp, color = Muted)
                             Text("${account.following_count} フォロー", fontSize = 13.sp, color = Muted)
                             Text("${account.followers_count} フォロワー", fontSize = 13.sp, color = Muted)

@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package social.sukhi.shell.ui
 
 import androidx.compose.foundation.BorderStroke
@@ -19,6 +20,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 
 /*
@@ -58,7 +72,14 @@ fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
 
 @Composable
 fun SukhiTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s1), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
+    // Large text: the pills wrap onto a second line rather than run off the edge.
+    if (bigText) FlowRow(
+        modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s1),
+        horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1),
+    ) {
+        labels.forEachIndexed { i, t -> SukhiTab(t, selected == i, { onSelect(i) }) }
+        trailing()
+    } else Row(modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s1), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
         labels.forEachIndexed { i, t -> SukhiTab(t, selected == i, { onSelect(i) }) }
         Spacer(Modifier.weight(1f))
         trailing()
@@ -97,7 +118,7 @@ fun ActChip(icon: ImageVector, count: Int, on: Boolean, label: String, onClick: 
     val c = SukhiTheme.colors
     Box(Modifier.minimumInteractiveComponentSize().clickable(onClick = onClick, role = Role.Button), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.height(32.dp).widthIn(min = 40.dp).clip(Radius.pill)
+            Modifier.heightIn(min = 32.dp).widthIn(min = 40.dp).clip(Radius.pill)
                 .background(if (on) c.fillActive else c.fillSoft)
                 .border(1.dp, if (on) c.fillActiveEdge else Color.Transparent, Radius.pill)
                 .padding(horizontal = Space.s3),
@@ -183,7 +204,7 @@ fun ReactionChip(count: Int, me: Boolean, label: String, onClick: (() -> Unit)? 
             if (onClick != null) onClick(if (me) "外す" else "自分も付ける") { onClick(); true }
         }
             .let { if (onClick != null) it.minimumInteractiveComponentSize() else it }
-            .height(28.dp).clip(Radius.pill)
+            .heightIn(min = 28.dp).clip(Radius.pill)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .background(if (me) c.fillActive else c.fillSoft)
             .border(1.dp, if (me) c.fillActiveEdge else Color.Transparent, Radius.pill)
@@ -223,9 +244,42 @@ fun SukhiNavBar(items: List<NavItem>, selected: Int?, onSelect: (Int) -> Unit) {
                     Icon(it.icon, null, tint = tint, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.height(2.dp))
                     Text(if (it.count > 0) "${it.label} ${minOf(it.count, 99)}" else it.label, color = tint, style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (on || it.count > 0) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        fontWeight = if (on || it.count > 0) FontWeight.Bold else FontWeight.Medium, maxLines = if (bigText) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
+    }
+}
+
+/**
+ * A top that moves out of the way while you read down a list and comes back as soon as you
+ * scroll up, by the same distance your finger moves (no animation to wait for). The status bar
+ * keeps its place, so nothing slides under the clock.
+ */
+@Composable
+fun HidingTop(top: @Composable () -> Unit, content: @Composable () -> Unit) {
+    var height by remember { mutableIntStateOf(0) }
+    var hidden by remember { mutableFloatStateOf(0f) }
+    val conn = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (height == 0) return Offset.Zero
+                val was = hidden
+                hidden = (hidden - available.y).coerceIn(0f, height.toFloat())
+                return Offset(0f, was - hidden)
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding().nestedScroll(conn)) {
+        Box(
+            Modifier.fillMaxWidth().clipToBounds().layout { m, c ->
+                val p = m.measure(c.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                height = p.height
+                val shown = (p.height - hidden.roundToInt()).coerceIn(0, p.height)
+                layout(p.width, shown) { p.place(0, shown - p.height) }
+            },
+        ) { top() }
+        Box(Modifier.weight(1f)) { content() }
     }
 }

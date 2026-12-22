@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package social.sukhi.shell.ui
 
 import android.net.Uri
@@ -160,7 +161,10 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                 }
             }
 
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val big = bigText
+            val left = limit - text.length - (if (cwOn) cw.length else 0)
+            // large text: the tools wrap, and the count of what is left gets its own line
+            val tools: @Composable () -> Unit = {
                 if (editing == null || true) IconButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }, enabled = attach.size < maxMedia && poll.isEmpty() && editing == null) {
                     Icon(Icons.Outlined.Image, "画像や動画", tint = Accent)
                 }
@@ -174,8 +178,13 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                         visibilities.forEach { (v, label, icon) -> DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { visibility = v; vMenu = false }) }
                     }
                 }
+            }
+            if (big) {
+                FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.Center) { tools() }
+                Text("$left", color = if (left < 0) Danger else Muted, fontSize = 13.sp, modifier = Modifier.align(Alignment.End))
+            } else Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                tools()
                 Spacer(Modifier.weight(1f))
-                val left = limit - text.length - (if (cwOn) cw.length else 0)
                 Text("$left", color = if (left < 0) Danger else Muted, fontSize = 13.sp)
             }
             err?.let { Text(it, color = Danger, fontSize = 13.sp) }
