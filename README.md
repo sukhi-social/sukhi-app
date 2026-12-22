@@ -17,5 +17,42 @@ In [Obtainium](https://github.com/ImranR98/Obtainium), add this app URL:
 
     https://github.com/sukhi-social/sukhi-app
 
-Every push to this branch publishes a signed APK to GitHub Releases, and Obtainium picks it up.
+Moving `release` and pushing it publishes a signed APK to GitHub Releases, and Obtainium picks it up.
 A copy built with a debug key has to be uninstalled once before the released one installs.
+
+## Branches
+
+`compose` is the trunk. `release` only points at the commit on `compose` that is being shipped.
+Work branches are `kind/topic` (lowercase, hyphens), deleted once merged:
+
+| Name | For | Branches from |
+|---|---|---|
+| `feat/topic` | a new feature | `compose` |
+| `fix/topic` | a bug fix | `compose` |
+| `chore/topic` | build, CI, docs | `compose` |
+| `hotfix/topic` | urgent fix to the shipped build | `release` |
+
+`claude/*` names come from cloud agent sessions and stay as they are.
+
+### With jj
+
+Ship what is on `compose`:
+
+    jj git fetch
+    jj bookmark set release -r compose@origin
+    jj git push -b release
+
+Hotfix when `compose` can't ship yet:
+
+    jj new release
+    # fix, then jj describe
+    jj bookmark set release -r @
+    jj git push -b release
+    jj duplicate @ --onto compose
+
+After a hotfix, moving `release` back onto `compose` needs `--allow-backwards`.
+
+To keep shipped commits from being rewritten, run `jj config edit --repo` and add:
+
+    [revset-aliases]
+    "immutable_heads()" = "builtin_immutable_heads() | release@origin"

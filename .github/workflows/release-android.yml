@@ -3,9 +3,7 @@ name: Release Android
 on:
   push:
     branches:
-      - claude/compose-design
-    paths-ignore:
-      - "**.md"
+      - release
   workflow_dispatch:
 
 concurrency:
