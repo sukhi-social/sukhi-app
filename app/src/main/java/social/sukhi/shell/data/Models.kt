@@ -68,8 +68,30 @@ data class Account(
     val following_count: Int = 0,
     val statuses_count: Int = 0,
     val fields: List<Field> = emptyList(),
+    /** Only on your own account (verify_credentials). */
+    val source: AccountSource? = null,
 ) {
     val name: String get() = display_name.ifBlank { username }
+}
+
+/** sukhi's own settings that come back with your account. */
+@Serializable
+data class AccountSource(
+    /** The home timeline's starting filter: a comma list of [TimelineFilter] keys, "" = none. */
+    val home_filter: String = "",
+)
+
+/** sukhi's timeline filters, in the order the web shows them. */
+enum class TimelineFilter(val key: String, val label: String) {
+    OnlyMedia("only_media", "画像・メディアのみ"),
+    HideBoosts("hide_boosts", "RT（ブースト）を隠す"),
+    HideSensitive("hide_sensitive", "センシティブ・CWを隠す");
+
+    companion object {
+        fun parse(s: String?): Set<TimelineFilter> = s.orEmpty().split(',').mapNotNull { k -> entries.firstOrNull { it.key == k.trim() } }.toSet()
+        fun query(on: Set<TimelineFilter>): String = on.joinToString("") { "&${it.key}=1" }
+        fun join(on: Set<TimelineFilter>): String = entries.filter { it in on }.joinToString(",") { it.key }
+    }
 }
 
 @Serializable

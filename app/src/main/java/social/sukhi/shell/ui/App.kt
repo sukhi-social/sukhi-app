@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,9 +118,48 @@ private fun HomeScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
     LaunchedEffect(kind) { feed.ensure() }
     Column(Modifier.fillMaxSize()) {
         TopBar("ホーム", null) { IconButton({ vm.push(Screen.Search) }) { Icon(Icons.Outlined.Search, "さがす", tint = Muted) } }
-        SukhiTabs(listOf("ホーム", "ローカル", "みんな"), kind, { kind = it })
+        var filtering by remember { mutableStateOf(false) }
+        SukhiTabs(listOf("ホーム", "ローカル", "みんな"), kind, { kind = it }) {
+            FilterButton(vm.filters[kind].size, { filtering = true }, Icons.Outlined.Tune)
+        }
         Hairline()
-        FeedList(feed, Modifier.weight(1f)) { StatusCard(it, vm, openUrl) }
+        val empty = if (vm.filters[kind].isEmpty()) "まだなにもありません" else "この絞りこみに合う投稿は、まだありません"
+        FeedList(feed, Modifier.weight(1f), empty = empty) { StatusCard(it, vm, openUrl) }
+        if (filtering) FilterSheet(vm, kind) { filtering = false }
+    }
+}
+
+/** A timeline's filters. They apply as you flip them; home can also keep them as where it starts. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun FilterSheet(vm: AppViewModel, kind: Int, close: () -> Unit) {
+    val on = vm.filters[kind]
+    val shown = TimelineFilter.entries.filter { kind == 0 || it != TimelineFilter.HideBoosts } // only home mixes in boosts
+    ModalBottomSheet(onDismissRequest = close, containerColor = Paper) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = Space.s4)) {
+            SectionHead("フィルター")
+            shown.forEach { f ->
+                val v = f in on
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(v, role = Role.Switch) { vm.setFilters(kind, if (it) on + f else on - f) }
+                    .padding(horizontal = Space.s4), verticalAlignment = Alignment.CenterVertically) {
+                    Text(f.label, Modifier.weight(1f))
+                    Switch(v, null, colors = sukhiSwitchColors())
+                }
+                Hairline(Modifier.padding(horizontal = Space.s4))
+            }
+            if (kind == 0) {
+                val saved = vm.homeDefault
+                val words = if (saved.isEmpty()) "なし" else TimelineFilter.entries.filter { it in saved }.joinToString("・") { it.label }
+                Text(if (saved == on && saved.isNotEmpty()) "いまの絞りこみが、ホームのデフォルトです。" else "ホームのデフォルト: $words",
+                    color = Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = Space.s4, end = Space.s4, top = Space.s4))
+                Text("ホームを開いたとき、最初にかかる絞りこみです。", color = Muted, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = Space.s4))
+                FlowRow(Modifier.padding(horizontal = Space.s4, vertical = Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    QuietButton("これをデフォルトにする", { vm.saveHomeDefault(on) }, enabled = on != saved && vm.me != null)
+                    if (saved.isNotEmpty()) QuietButton("デフォルトを外す", { vm.saveHomeDefault(null) })
+                }
+            }
+        }
     }
 }
 

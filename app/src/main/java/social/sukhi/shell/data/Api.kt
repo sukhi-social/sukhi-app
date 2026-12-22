@@ -52,7 +52,7 @@ class Api(private val store: Store) {
             c.setRequestProperty("User-Agent", "sukhi-android/1")
             if (auth) store.token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
             idem?.let { c.setRequestProperty("Idempotency-Key", it) }
-            if (method == "POST" || method == "PUT") {
+            if (method == "POST" || method == "PUT" || method == "PATCH") {
                 c.doOutput = true
                 if (file != null) {
                     val b = "----sukhi" + UUID.randomUUID().toString().replace("-", "")
@@ -134,8 +134,13 @@ class Api(private val store: Store) {
     }.getOrDefault(Limits())
 
     // timelines
-    suspend fun home(c: String?) = page(Status.serializer(), "/api/v1/timelines/home", c) { it.id }
-    suspend fun publicTimeline(local: Boolean, c: String?) = page(Status.serializer(), "/api/v1/timelines/public", c, if (local) "&local=true" else "") { it.id }
+    suspend fun home(c: String?, on: Set<TimelineFilter> = emptySet()) = page(Status.serializer(), "/api/v1/timelines/home", c, TimelineFilter.query(on)) { it.id }
+    suspend fun publicTimeline(local: Boolean, c: String?, on: Set<TimelineFilter> = emptySet()) =
+        page(Status.serializer(), "/api/v1/timelines/public", c, (if (local) "&local=true" else "") + TimelineFilter.query(on - TimelineFilter.HideBoosts)) { it.id }
+
+    /** Save the home timeline's starting filter (sukhi's own field); returns your account with it. */
+    suspend fun saveHomeFilter(on: Set<TimelineFilter>): Account =
+        one(Account.serializer(), "PATCH", "/api/v1/accounts/update_credentials", listOf("home_filter" to TimelineFilter.join(on)))
     suspend fun tagTimeline(tag: String, c: String?) = page(Status.serializer(), "/api/v1/timelines/tag/${enc(tag)}", c) { it.id }
     suspend fun bookmarks(c: String?) = page(Status.serializer(), "/api/v1/bookmarks", c) { it.id }
     suspend fun favourites(c: String?) = page(Status.serializer(), "/api/v1/favourites", c) { it.id }

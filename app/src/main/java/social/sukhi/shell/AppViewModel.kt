@@ -124,9 +124,32 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         images.forEach { u -> if (u.isNotBlank()) ctx.imageLoader.enqueue(coil.request.ImageRequest.Builder(ctx).data(u).build()) }
     }
 
-    val home = feed<Status>({ it.id }) { api.home(it) }
-    val local = feed<Status>({ it.id }) { api.publicTimeline(true, it) }
-    val federated = feed<Status>({ it.id }) { api.publicTimeline(false, it) }
+    // Filters per timeline (0 home, 1 local, 2 everyone). Home starts from your saved default.
+    val filters = mutableStateListOf(emptySet<TimelineFilter>(), emptySet(), emptySet())
+    private var homeFilterTouched = false
+
+    val home = feed<Status>({ it.id }) { api.home(it, filters[0]) }
+    val local = feed<Status>({ it.id }) { api.publicTimeline(true, it, filters[1]) }
+    val federated = feed<Status>({ it.id }) { api.publicTimeline(false, it, filters[2]) }
+    private fun timeline(i: Int) = when (i) { 0 -> home; 1 -> local; else -> federated }
+
+    /** Your saved starting filter for home. */
+    val homeDefault: Set<TimelineFilter> get() = TimelineFilter.parse(me?.source?.home_filter)
+
+    fun setFilters(i: Int, on: Set<TimelineFilter>) {
+        val v = if (i == 0) on else on - TimelineFilter.HideBoosts // only home mixes in boosts
+        if (filters[i] == v) return
+        if (i == 0) homeFilterTouched = true
+        filters[i] = v
+        timeline(i).clear(); timeline(i).refresh()
+    }
+
+    /** Make [on] (or nothing, when null) what home starts with. */
+    fun saveHomeDefault(on: Set<TimelineFilter>?) = viewModelScope.launch {
+        runCatching { api.saveHomeFilter(on.orEmpty()) }
+            .onSuccess { a -> me = a; toast = if (on.isNullOrEmpty()) "ホームのデフォルトを、外しました。" else "ホームのデフォルトを、この絞りこみにしました。" }
+            .onFailure { toast = "保存できませんでした" }
+    }
     var mentionsOnly by mutableStateOf(false)
     val notifications = feed<Notification>({ it.id }) { api.notifications(mentionsOnly, it) }
     val rooms = feed<Conversation>({ it.id }) { api.conversations(it) }
@@ -157,7 +180,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         val asked = store.token // a switch while this is on its way must not file the answer under the next token
         viewModelScope.launch {
             runCatching { api.me() }
-                .onSuccess { a -> if (store.token == asked) { me = a; store.keep(a); accounts = store.accounts; seenNotif = store.seenNotif } }
+                .onSuccess { a ->
+                    if (store.token != asked) return@onSuccess
+                    me = a; store.keep(a); accounts = store.accounts; seenNotif = store.seenNotif
+                    // Home opens with the filter you saved, unless you have already picked one here.
+                    val d = TimelineFilter.parse(a.source?.home_filter)
+                    if (!homeFilterTouched && d != filters[0]) { filters[0] = d; home.clear(); home.refresh() }
+                }
                 .onFailure { if ((it as? ApiException)?.code == 401 && store.token == asked) logout() }
         }
         viewModelScope.launch { limits = api.limits() }
@@ -211,6 +240,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Forget everything shown for the account that was in use. */
     private fun reset() {
         me = null; seenNotif = store.seenNotif
+        homeFilterTouched = false; for (i in filters.indices) filters[i] = emptySet()
         listOf(home, local, federated, notifications, rooms).forEach { it.clear() }
         stack.clear(); patches.clear(); deleted.clear(); composing = null
     }

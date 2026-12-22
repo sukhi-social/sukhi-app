@@ -56,9 +56,33 @@ fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
 }
 
 @Composable
-fun SukhiTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.padding(horizontal = Space.s4, vertical = Space.s1), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+fun SukhiTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s1), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalAlignment = Alignment.CenterVertically) {
         labels.forEachIndexed { i, t -> SukhiTab(t, selected == i, { onSelect(i) }) }
+        Spacer(Modifier.weight(1f))
+        trailing()
+    }
+}
+
+/**
+ * The door to a timeline's filters, as the web's filter chip. While any filter is on it says how
+ * many, on the darker wash, so a list that is narrowed never looks like the whole of it.
+ */
+@Composable
+fun FilterButton(on: Int, onClick: () -> Unit, icon: ImageVector) {
+    val c = SukhiTheme.colors
+    Row(
+        Modifier.minimumInteractiveComponentSize().heightIn(min = 40.dp).clip(Radius.pill)
+            .background(if (on > 0) c.fillActive else c.fillSoft)
+            .border(1.dp, if (on > 0) c.fillActiveEdge else Color.Transparent, Radius.pill)
+            .clickable(onClick = onClick, role = Role.Button, onClickLabel = "フィルターをひらく")
+            .padding(horizontal = Space.s3),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (on > 0) c.text else c.textMuted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(Space.s1))
+        Text(if (on > 0) "フィルター $on" else "フィルター", style = MaterialTheme.typography.bodyMedium, color = c.text,
+            fontWeight = if (on > 0) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
     }
 }
 
