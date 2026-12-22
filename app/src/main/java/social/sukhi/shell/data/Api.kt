@@ -167,6 +167,9 @@ class Api(private val store: Store) {
     suspend fun lookup(acct: String): Account = one(Account.serializer(), "GET", "/api/v1/accounts/lookup?acct=${enc(acct)}")
     suspend fun relationship(id: String): Relationship? =
         json.decodeFromString(ListSerializer(Relationship.serializer()), raw("GET", "/api/v1/accounts/relationships?id[]=$id").body).firstOrNull()
+    suspend fun markers(): Markers = one(Markers.serializer(), "GET", "/api/v1/markers?timeline[]=home&timeline[]=notifications")
+    /** Move one timeline's marker ("home" or "notifications") to [id]. */
+    suspend fun saveMarker(timeline: String, id: String) { raw("POST", "/api/v1/markers", listOf("$timeline[last_read_id]" to id)) }
     suspend fun customEmojis(): List<CustomEmoji> = json.decodeFromString(ListSerializer(CustomEmoji.serializer()), raw("GET", "/api/v1/custom_emojis", auth = false).body)
     /** Add or take back an emoji reaction (sukhi's own; a glyph, or ":shortcode:" / ":shortcode@host:"). */
     suspend fun react(id: String, emoji: String, on: Boolean): Status =

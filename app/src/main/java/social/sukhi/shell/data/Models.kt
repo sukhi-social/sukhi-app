@@ -141,6 +141,13 @@ data class Status(
     val reactions: List<Reaction> = emptyList(),
 )
 
+/** Where you left a timeline, kept on the server so every device (and the web) agrees. */
+@Serializable
+data class Marker(val last_read_id: String = "", val version: Int = 0)
+
+@Serializable
+data class Markers(val home: Marker? = null, val notifications: Marker? = null)
+
 /** A custom emoji of this server, for the reaction picker. */
 @Serializable
 data class CustomEmoji(

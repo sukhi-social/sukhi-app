@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -71,8 +72,8 @@ fun TopBar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun <T> FeedList(feed: Feed<T>, modifier: Modifier = Modifier, header: (LazyListScope.() -> Unit)? = null, empty: String = "まだなにもありません", row: @Composable (T) -> Unit) {
-    val state = rememberLazyListState()
+fun <T> FeedList(feed: Feed<T>, modifier: Modifier = Modifier, header: (LazyListScope.() -> Unit)? = null, empty: String = "まだなにもありません",
+                 state: LazyListState = rememberLazyListState(), row: @Composable (T) -> Unit) {
     PullToRefreshBox(isRefreshing = feed.loading && (feed.items.isEmpty() || state.firstVisibleItemIndex == 0), onRefresh = feed::refresh, modifier = modifier) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
             header?.invoke(this)
@@ -91,6 +92,16 @@ fun <T> FeedList(feed: Feed<T>, modifier: Modifier = Modifier, header: (LazyList
                 }
             }
         }
+    }
+}
+
+/** A quiet line across a list: where the new part ends, or where you were. */
+@Composable
+fun MarkLine(text: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Space.s4, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f), color = SukhiTheme.colors.borderStrong)
+        Text(text, color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = Space.s2))
+        HorizontalDivider(Modifier.weight(1f), color = SukhiTheme.colors.borderStrong)
     }
 }
 

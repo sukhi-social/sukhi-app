@@ -25,6 +25,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,8 +128,39 @@ private fun HomeScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
         }
         Hairline()
         val empty = if (vm.filters[kind].isEmpty()) "まだなにもありません" else "この絞りこみに合う投稿は、まだありません"
-        FeedList(feed, Modifier.weight(1f), empty = empty) { StatusCard(it, vm, openUrl) }
+        val homeState = rememberLazyListState()
+        if (kind == 0) HomeMarker(vm, homeState)
+        val at = vm.homeMarkerAtOpen
+        if (kind == 0) FeedList(feed, Modifier.weight(1f), empty = empty, state = homeState) { s ->
+            // The line sits just above the post you were at last time; what is above it came since.
+            if (s.id == at && feed.items.firstOrNull()?.id != at) MarkLine("前に読んでいたところ")
+            StatusCard(s, vm, openUrl)
+        }
+        else FeedList(feed, Modifier.weight(1f), empty = empty) { StatusCard(it, vm, openUrl) }
         if (filtering) FilterSheet(vm, kind) { filtering = false }
+    }
+}
+
+/**
+ * Home comes back to where you were (the server's home marker, so the web and other devices
+ * agree), once, when that post is in what has loaded. After that, where you are is kept: the
+ * post at the top of the screen, a moment after scrolling stops.
+ */
+@Composable
+private fun HomeMarker(vm: AppViewModel, state: androidx.compose.foundation.lazy.LazyListState) {
+    val items = vm.home.items
+    LaunchedEffect(vm.homeMarkerAtOpen, vm.home.loaded, items.size) {
+        if (vm.homeRestored || !vm.home.loaded) return@LaunchedEffect
+        val at = vm.homeMarkerAtOpen ?: return@LaunchedEffect
+        val i = items.indexOfFirst { it.id == at }
+        if (i > 0) state.scrollToItem(i)
+        vm.homeRestoreDone() // not in the first page either: start from the top, and keep from here
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.firstVisibleItemIndex }.collectLatest { i ->
+            kotlinx.coroutines.delay(1500)
+            items.getOrNull(i)?.let { vm.homeAt(it.id) }
+        }
     }
 }
 
@@ -178,7 +212,15 @@ private fun NotificationsScreen(vm: AppViewModel) {
         }
         SukhiTabs(listOf("すべて", "返信"), if (vm.mentionsOnly) 1 else 0, { vm.chooseMentionsOnly(it == 1) })
         Hairline()
-        FeedList(vm.notifications, Modifier.weight(1f), empty = "まだ通知はありません") { n -> NotificationRow(n, unread = idNewer(n.id, seenAtOpen), vm) }
+        // As the web: a line where the notifications you hadn't seen end.
+        val items = vm.notifications.items
+        val lastNew = remember(items.size, items.firstOrNull()?.id, seenAtOpen) {
+            if (seenAtOpen == null) null else items.indexOfLast { idNewer(it.id, seenAtOpen) }.takeIf { it in 0 until items.size - 1 }?.let { items[it].id }
+        }
+        FeedList(vm.notifications, Modifier.weight(1f), empty = "まだ通知はありません") { n ->
+            NotificationRow(n, unread = idNewer(n.id, seenAtOpen), vm)
+            if (n.id == lastNew) MarkLine("新しい通知は、ここまで")
+        }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false }, containerColor = Sheet,

@@ -191,18 +191,56 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
                 .onFailure { if ((it as? ApiException)?.code == 401 && store.token == asked) logout() }
         }
         viewModelScope.launch { limits = api.limits() }
-        home.refresh(); notifications.refresh(); rooms.refresh()
+        home.refresh(); notifications.refresh(); rooms.refresh(); loadMarkers()
         Poller.schedule(app, notifyEnabled)
     }
 
     /** Called when the app comes back to the front. */
     fun resumed() {
         if (loggedIn && !notifications.loading) notifications.refresh()
+        if (loggedIn) loadMarkers()
+    }
+
+    // Read positions, shared with the web through the server's markers.
+    // Notifications: the newest one you have seen (the web keeps the same mark), so opening them
+    // in either place clears the count in both. Home: where you were in the list when you left.
+    /** Home's marker as it was when the app opened, to come back to it once. Null once used. */
+    var homeMarkerAtOpen by mutableStateOf<String?>(null); private set
+    private var homeMarker: String? = null
+    var homeRestored by mutableStateOf(false); private set
+    private var markersAsked = false
+
+    private fun loadMarkers() = viewModelScope.launch {
+        val asked = store.token
+        val m = runCatching { api.markers() }.getOrNull() ?: return@launch
+        if (store.token != asked) return@launch
+        m.notifications?.last_read_id?.takeIf { it.isNotBlank() }?.let { id ->
+            if (idNewer(id, seenNotif)) { seenNotif = id; store.seenNotif = id }
+        }
+        if (!markersAsked) {
+            markersAsked = true
+            homeMarker = m.home?.last_read_id?.takeIf { it.isNotBlank() }
+            homeMarkerAtOpen = homeMarker
+            if (homeMarker == null) homeRestored = true
+        }
     }
 
     fun markNotificationsSeen() {
         val top = notifications.items.firstOrNull()?.id ?: return
-        if (idNewer(top, seenNotif)) { seenNotif = top; store.seenNotif = top }
+        if (idNewer(top, seenNotif)) {
+            seenNotif = top; store.seenNotif = top
+            viewModelScope.launch { runCatching { api.saveMarker("notifications", top) } }
+        }
+    }
+
+    /** The list came back to where you left it (or there was nowhere to come back to). */
+    fun homeRestoreDone() { homeRestored = true }
+
+    /** Where home is now; sent a moment after the scrolling stops, and only once restored. */
+    fun homeAt(id: String) {
+        if (!homeRestored || id == homeMarker) return
+        homeMarker = id
+        viewModelScope.launch { runCatching { api.saveMarker("home", id) } }
     }
 
     /** Start the browser login; returns the URL to open. */
@@ -243,6 +281,7 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
         me = null; seenNotif = store.seenNotif
         homeFilterTouched = false; for (i in filters.indices) filters[i] = emptySet()
         recentReactions = store.recentReactions
+        homeMarkerAtOpen = null; homeMarker = null; homeRestored = false; markersAsked = false
         listOf(home, local, federated, notifications, rooms).forEach { it.clear() }
         stack.clear(); patches.clear(); deleted.clear(); composing = null
     }
