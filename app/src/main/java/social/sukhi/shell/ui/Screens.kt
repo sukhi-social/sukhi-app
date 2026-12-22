@@ -274,6 +274,9 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
         ChoiceRow(null, "通知をとどける", "アプリを閉じていても15分ごとに確かめます", { val on = !vm.notifyEnabled; vm.chooseNotify(on); if (on) askNotify() }) {
             Switch(vm.notifyEnabled, { on -> vm.chooseNotify(on); if (on) askNotify() }, colors = sukhiSwitchColors())
         }
+        ChoiceRow(null, "配信の時系列を表示しない", "投稿が外へ出ていくようすを、下に出しません。この端末だけの設定です。", { vm.chooseDeliveryOff(!vm.deliveryOff) }) {
+            Switch(vm.deliveryOff, { vm.chooseDeliveryOff(it) }, colors = sukhiSwitchColors())
+        }
         Box {
             ChoiceRow(null, "投稿の公開範囲", names[vm.defaultVisibility] ?: vm.defaultVisibility, { vMenu = true })
             DropdownMenu(vMenu, { vMenu = false }) { names.forEach { (k, v) -> DropdownMenuItem(text = { Text(v) }, onClick = { vm.chooseVisibility(k); vMenu = false }) } }

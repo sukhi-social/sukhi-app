@@ -170,6 +170,59 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun isDeleted(s: Status) = deleted[s.id] == true
 
     var notifyEnabled by mutableStateOf(store.notifyEnabled); private set
+    var deliveryOff by mutableStateOf(store.deliveryOff); private set
+    fun chooseDeliveryOff(off: Boolean) { deliveryOff = off; store.deliveryOff = off; if (off) hideTrip() }
+
+    /**
+     * The trip of the post you just sent, shown in a small card (not inside the post), as the web
+     * does: the stages step one at a time about 0.3 s apart so a fast delivery is still readable,
+     * the percent jumps to the real value and reads 100% before "done", and the card stays 10 s
+     * after "done". We look at the post every 1.5 s until it is done or late, for 2 minutes at most.
+     */
+    data class Trip(val statusId: String, val stage: Int, val percent: Int?, val delayed: Boolean, val done: Boolean)
+    var trip by mutableStateOf<Trip?>(null); private set
+    private var tripJob: kotlinx.coroutines.Job? = null
+    fun hideTrip() { tripJob?.cancel(); trip = null }
+
+    private fun follow(s: Status) {
+        if (deliveryOff || s.delivery_progress == null) return
+        tripJob?.cancel()
+        tripJob = viewModelScope.launch {
+            var target = s.delivery_progress
+            var delayed = s.delivery == "delayed"
+            var shown = 0
+            var asked = 0L
+            val started = System.currentTimeMillis()
+            trip = Trip(s.id, 0, null, delayed, false)
+            while (true) {
+                val goal = TRIP_STAGES.indexOf(target?.stage).coerceAtLeast(0)
+                if (shown < goal) shown++
+                val sending = TRIP_STAGES[shown] == "sending"
+                val pct = when {
+                    shown == goal && sending -> target?.percent
+                    sending && goal > shown -> 100 // passing through on its way to done
+                    else -> null
+                }
+                val done = TRIP_STAGES[shown] == "done"
+                trip = Trip(s.id, shown, if (done) 100 else pct, delayed, done)
+                if (done) { kotlinx.coroutines.delay(10_000); trip = null; return@launch }
+                val now = System.currentTimeMillis()
+                if (shown == goal) {
+                    // Out of time: a late trip stays until 隠す (saying so is the point); any other just goes.
+                    if (now - started > 120_000) { if (!delayed) trip = null; return@launch }
+                    if (now - asked >= 1_500) {
+                        asked = now
+                        runCatching { api.status(s.id) }.getOrNull()?.let { t ->
+                            target = t.delivery_progress ?: target
+                            delayed = t.delivery == "delayed"
+                            if (t.delivery == "delivered" && target?.stage != "done") target = DeliveryProgress("done")
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(300)
+            }
+        }
+    }
     var defaultVisibility by mutableStateOf(store.defaultVisibility); private set
 
     init {
@@ -441,8 +494,10 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun send(d: Api.Draft, key: String, editing: Status?, onDone: (String?) -> Unit) = viewModelScope.launch {
         try {
-            if (editing != null) updated(api.edit(editing.id, d)) else { api.post(d, key); home.refresh() }
+            if (editing != null) updated(api.edit(editing.id, d)) else { follow(api.post(d, key)); home.refresh() }
             onDone(null)
         } catch (e: Exception) { onDone(e.message ?: "送れませんでした") }
     }
 }
+
+val TRIP_STAGES = listOf("received", "signing", "queued", "sending", "done")

@@ -58,6 +58,8 @@ class Store(ctx: Context) {
     /** Newest notification id the background poller has already announced. */
     var pushedNotif: String? get() = p.getString(k("pushed_notif"), null); set(v) = p.edit().putString(k("pushed_notif"), v).apply()
     var notifyEnabled: Boolean get() = p.getBoolean("notify", true); set(v) = p.edit().putBoolean("notify", v).apply()
+    /** "配信の時系列を表示しない": this device only, as on the web. */
+    var deliveryOff: Boolean get() = p.getBoolean("delivery_off", false); set(v) = p.edit().putBoolean("delivery_off", v).apply()
     var defaultVisibility: String get() = p.getString("visibility", "public") ?: "public"; set(v) = p.edit().putString("visibility", v).apply()
 
     /** Drafts of the account in use, by what they answer: "new", or "reply:<status id>". */

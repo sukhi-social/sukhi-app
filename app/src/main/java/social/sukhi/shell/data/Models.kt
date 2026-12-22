@@ -143,9 +143,19 @@ data class Status(
     val poll: Poll? = null,
     val edited_at: String? = null,
     val language: String? = null,
+    /**
+     * Sukhi extension: how far your own post (from the last 2 days) has got on its way out,
+     * "delivering" / "delivered" / "delayed", null for anyone else's. No hosts, no counts.
+     */
+    val delivery: String? = null,
+    val delivery_progress: DeliveryProgress? = null,
     /** Sukhi extension (Pleroma's shape): emoji reactions other than the ⭐ favourite. */
     val reactions: List<Reaction> = emptyList(),
 )
+
+/** The same trip as a small timeline: stage received → signing → queued → sending → done; percent (steps of 10) only while sending. */
+@Serializable
+data class DeliveryProgress(val stage: String = "", val percent: Int? = null)
 
 /** Mastodon's Translation entity, as sukhi answers it. */
 @Serializable

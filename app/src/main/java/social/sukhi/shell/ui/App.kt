@@ -108,6 +108,8 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
                     Tab.Notifications -> NotificationsScreen(vm)
                 }
             }
+            // Above the 書く button where it shows, so neither hides the other.
+            TripCard(vm, Modifier.align(Alignment.BottomCenter).padding(start = Space.s4, end = Space.s4, bottom = if (base == null && tab == Tab.Home) 88.dp else Space.s4))
         }
     }
     viewer?.let { ViewerScreen(vm, it) }
