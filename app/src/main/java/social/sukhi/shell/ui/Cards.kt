@@ -195,6 +195,7 @@ private fun StatusMenu(s: Status, vm: AppViewModel, openUrl: (String) -> Unit, o
         DropdownMenu(open, { setOpen(false) }) {
             s.url?.let { u ->
                 DropdownMenuItem(text = { Text("ブラウザで開く") }, onClick = { setOpen(false); openUrl(u) })
+                DropdownMenuItem(text = { Text("リンクをコピー") }, onClick = { setOpen(false); clip.setText(AnnotatedString(u)) })
                 DropdownMenuItem(text = { Text("リンクを共有") }, onClick = {
                     setOpen(false)
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, u), null))
