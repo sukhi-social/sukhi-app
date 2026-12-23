@@ -258,11 +258,6 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     }
     var defaultVisibility by mutableStateOf(store.defaultVisibility); private set
 
-    init {
-        listOf(home, local, federated).forEach { it.onRefreshed = { patches.clear() } }
-        if (loggedIn) onLoggedIn()
-    }
-
     private fun onLoggedIn() {
         api = Api.of(store)
         loggedIn = true
@@ -585,6 +580,13 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
             if (editing != null) updated(api.edit(editing.id, d)) else { follow(api.post(d, key)); home.refresh() }
             onDone(null)
         } catch (e: Exception) { onDone(e.message ?: "送れませんでした") }
+    }
+
+    // Keep this last. Signing in writes to the state above before init returns (a server with no
+    // markers answers without suspending), and a property declared below init doesn't exist yet.
+    init {
+        listOf(home, local, federated).forEach { it.onRefreshed = { patches.clear() } }
+        if (loggedIn) onLoggedIn()
     }
 }
 
