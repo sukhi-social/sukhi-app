@@ -1,6 +1,11 @@
 package social.sukhi.shell.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.Text
@@ -43,9 +48,15 @@ fun htmlToText(html: String): String = toSpanned(html).toString().trim()
 
 private fun toSpanned(html: String) =
     HtmlCompat.fromHtml(
-        html.replace(Regex("<br\\s*/?>"), "\n").replace("</p>", "\n\n").replace(Regex("\\s*\n\\s*\n\\s*\n+"), "\n\n"),
+        html.replace(Regex("<br\\s*/?>"), "\n").replace("</p>", "\n\n").replace(Regex("\\s*\n\\s*\n\\s*\n+"), "\n\n")
+            // a mention's display name after its handle (Hackers' Pub): marked, to draw it quieter, with a space before it
+            .replace(Regex("""<span class="name">(.*?)</span>""")) { " $NAME_OPEN${it.groupValues[1]}$NAME_CLOSE" },
         HtmlCompat.FROM_HTML_MODE_COMPACT,
     )
+
+/** Marks (private use) around a mention's display name, taken out again before drawing. */
+private const val NAME_OPEN = '\uE000'
+private const val NAME_CLOSE = '\uE001'
 
 /** Rough length of a post for deciding whether to fold it. */
 fun isLong(text: String): Boolean = text.length + text.count { it == '\n' } * 30 > 220
@@ -66,13 +77,22 @@ private val emojiRe = Regex(":([A-Za-z0-9_]+):")
 
 /**
  * Text with custom emoji drawn inline, and (when [links] is given) tappable links.
- * [links] are (start, end, url) over [plain].
+ * [links] are (start, end, url) over [plain]. [images]: pictures the HTML had inline, by their
+ * place in [plain] (one U+FFFC each); one inside a link is a mention's face, drawn small and round.
+ * [quiet]: ranges drawn in [quietColor] (a mention's display name).
  */
-fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, String>>, linkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onLink: (String) -> Unit): Rich {
+fun buildRich(
+    plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, String>>,
+    linkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    images: Map<Int, String> = emptyMap(), quiet: List<IntRange> = emptyList(),
+    quietColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    onLink: (String) -> Unit,
+): Rich {
     val byCode = emojis.associateBy { it.shortcode }
     val matches = emojiRe.findAll(plain).filter { it.groupValues[1] in byCode }.associateBy { it.range.first }
     val used = LinkedHashMap<String, InlineTextContent>()
     val sorted = links.filter { it.first < it.second }.sortedBy { it.first }
+    fun inLink(i: Int) = sorted.any { i >= it.first && i < it.second }
     val text = buildAnnotatedString {
         var li = 0
         var open = false
@@ -87,6 +107,7 @@ fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, S
                 open = true; openEnd = e
             }
             val m = matches[i]
+            val img = images[i]
             if (m != null) {
                 val code = m.groupValues[1]
                 used.getOrPut(code) {
@@ -96,22 +117,56 @@ fun buildRich(plain: String, emojis: List<Emoji>, links: List<Triple<Int, Int, S
                 }
                 appendInlineContent(code, m.value)
                 i = m.range.last + 1
-            } else { append(plain[i]); i++ }
+            } else if (img != null) {
+                val face = inLink(i)
+                val id = (if (face) "face:" else "img:") + img
+                used.getOrPut(id) {
+                    if (face) InlineTextContent(Placeholder(1.1.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
+                        // a little gap after the face, as the web leaves one
+                        Box(Modifier.fillMaxSize().padding(end = 2.dp)) {
+                            EmojiImage(img, "", Modifier.fillMaxSize().clip(CircleShape))
+                        }
+                    } else InlineTextContent(Placeholder(1.3.em, 1.3.em, PlaceholderVerticalAlign.TextCenter)) { EmojiImage(img, "") }
+                }
+                appendInlineContent(id, "\uFFFC")
+                i++
+            } else if (plain[i] == '\uFFFC') { i++ } // a picture we have no address for: leave nothing, not "OBJ"
+            else { append(plain[i]); i++ }
         }
         if (open) pop()
+        quiet.forEach { r -> if (r.first < length) addStyle(SpanStyle(color = quietColor, fontWeight = FontWeight.Normal), r.first, minOf(r.last + 1, length)) }
     }
     return Rich(text, used)
 }
 
-/** HTML to [Rich], with links (and the tap handler) from the `<a>` tags. */
-fun richFromHtml(html: String, emojis: List<Emoji>, linkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onLink: (String) -> Unit): Rich {
+/** HTML to [Rich], with links (and the tap handler) from the `<a>` tags, and its inline pictures. */
+fun richFromHtml(html: String, emojis: List<Emoji>, linkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+                 quietColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, onLink: (String) -> Unit): Rich {
     val sp = toSpanned(html)
-    val plain = sp.toString().trimEnd()
-    val links = sp.getSpans(0, sp.length, android.text.style.URLSpan::class.java).mapNotNull { u ->
-        val s = sp.getSpanStart(u); val e = minOf(sp.getSpanEnd(u), plain.length)
-        if (s in 0 until e) Triple(s, e, u.url) else null
+    val raw = sp.toString().trimEnd()
+    val pics = sp.getSpans(0, sp.length, android.text.style.ImageSpan::class.java).mapNotNull { im ->
+        im.source?.takeIf { it.startsWith("https://") }?.let { sp.getSpanStart(im) to it }
+    }.toMap()
+    // take the name marks out, keeping where everything else moved to
+    val at = IntArray(raw.length + 1)
+    val plain = StringBuilder()
+    val quiet = mutableListOf<IntRange>()
+    val images = HashMap<Int, String>()
+    var from = -1
+    raw.forEachIndexed { i, ch ->
+        at[i] = plain.length
+        when (ch) {
+            NAME_OPEN -> from = plain.length
+            NAME_CLOSE -> { if (from >= 0 && plain.length > from) quiet += from until plain.length; from = -1 }
+            else -> { pics[i]?.let { images[plain.length] = it }; plain.append(ch) }
+        }
     }
-    return buildRich(plain, emojis, links, linkColor, onLink)
+    at[raw.length] = plain.length
+    val links = sp.getSpans(0, sp.length, android.text.style.URLSpan::class.java).mapNotNull { u ->
+        val s0 = sp.getSpanStart(u); val e0 = minOf(sp.getSpanEnd(u), raw.length)
+        if (s0 in 0 until e0) Triple(at[s0], at[e0], u.url) else null
+    }
+    return buildRich(plain.toString(), emojis, links, linkColor, images, quiet, quietColor, onLink)
 }
 
 /** A line of text (a name, say) that may contain custom emoji. */
@@ -157,9 +212,9 @@ object EmojiCache {
 }
 
 @Composable
-fun EmojiImage(url: String, code: String) {
+fun EmojiImage(url: String, code: String, modifier: Modifier = Modifier.fillMaxSize()) {
     val ctx = LocalContext.current
     var bmp by remember(url) { mutableStateOf(EmojiCache.peek(url)) }
     LaunchedEffect(url) { if (bmp == null) bmp = EmojiCache.load(ctx, url) }
-    bmp?.let { Image(it, ":$code:", Modifier.fillMaxSize()) }
+    bmp?.let { Image(it, if (code.isEmpty()) null else ":$code:", modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop) }
 }
