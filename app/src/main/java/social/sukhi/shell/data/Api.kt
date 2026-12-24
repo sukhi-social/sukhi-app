@@ -327,6 +327,9 @@ open class Api(protected val store: Store, private val token: String? = null, pr
 
     open suspend fun describe(mediaId: String, text: String) { raw("PUT", "/api/v1/media/$mediaId", listOf("description" to text)) }
 
+    /** An article, whole, by its post's id or its address; null where the server keeps no articles. */
+    open suspend fun article(id: String? = null, url: String? = null): ArticleDoc? = null
+
     open suspend fun upload(name: String, mime: String, bytes: ByteArray, description: String = ""): Media =
         json.decodeFromString(Media.serializer(), raw("POST", "/api/v2/media", if (description.isBlank()) emptyList() else listOf("description" to description), file = FilePart(name, mime, bytes)).body)
 }

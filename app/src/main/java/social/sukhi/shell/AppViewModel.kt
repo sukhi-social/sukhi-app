@@ -79,6 +79,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object Muted : Screen
     data class Viewer(val media: List<Media>, val index: Int) : Screen
+    /** An article to read in the app, by its post's id or by its address. */
+    data class Article(val id: String?, val url: String?) : Screen
 }
 
 /** [sharedText] and [sharedMedia]: what another app handed us through its share button. */
@@ -428,6 +430,25 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
     fun push(s: Screen) { if (stack.lastOrNull() != s) stack.add(s) }
     fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     fun openThread(s: Status) = push(Screen.Thread(s))
+    fun openArticle(id: String) = push(Screen.Article(id, null))
+
+    /** Whether this server keeps articles the app can read (Hackers' Pub). */
+    val readsArticles: Boolean get() = api is HackersPubApi
+
+    /**
+     * A link that may be an article (Hackers' Pub's own shape, /@name/year/slug): ask the server,
+     * and read it here if it is one; anything else goes to the browser as before.
+     */
+    fun openLink(url: String, openUrl: (String) -> Unit) {
+        if (!readsArticles || !articleRe.matches(url)) { openUrl(url); return }
+        viewModelScope.launch {
+            val doc = runCatching { api.article(url = url) }.getOrNull()
+            if (doc != null) { articles[url] = doc; push(Screen.Article(null, url)) } else openUrl(url)
+        }
+    }
+
+    /** Articles already fetched, so opening one from a link doesn't ask twice. */
+    val articles = mutableMapOf<String, ArticleDoc>()
     fun openProfile(a: Account) = push(Screen.Profile(a))
     fun openProfileById(id: String) = viewModelScope.launch {
         runCatching { api.account(id) }.onSuccess { openProfile(it) }.onFailure { toast = "開けませんでした" }
@@ -591,3 +612,5 @@ class AppViewModel(private val app: Application) : AndroidViewModel(app) {
 }
 
 val TRIP_STAGES = listOf("received", "signing", "queued", "sending", "done")
+
+private val articleRe = Regex("""^https://[^/]+/@[^/?#]+/\d{4}/[^/?#]+(/[A-Za-z]{2,3}(-[A-Za-z0-9]+)*)?/?$""")

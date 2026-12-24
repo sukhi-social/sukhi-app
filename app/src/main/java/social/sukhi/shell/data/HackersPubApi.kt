@@ -65,6 +65,12 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
     // ── what is asked for, every time ────────────────────────────────────────────────────────
 
     private val actorFields = "id username handle handleHost name rawName avatarUrl headerUrl bio url iri local automaticallyApprovesFollowers type fields { name value }"
+    /**
+     * What every language version brings. Asked once, on the interface: one branch per kind of post
+     * would count three times against the server's limit on how much a query may ask.
+     */
+    private val variantFields = "language default summary name content translation { kind byAuthor freshness }"
+
     private val postFields = """
         __typename id published updated url iri content summary sensitive visibility language
         actor { ...A }
@@ -78,9 +84,10 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
         }
         replyTarget { id }
         quotedPost { url iri }
-        link { url title description siteName image { url } }
+        link { url title description siteName image { url } article { id } }
         ... on Question { poll { closed ends multiple viewerHasVoted options { index title viewerHasVoted votes { totalCount } } } }
         ... on Article { name excerpt }
+        contentVariants { $variantFields }
     """.trimIndent()
 
     /** A post and, for a share, the post shared. GraphQL lets no fragment hold itself, so two. */
@@ -146,11 +153,15 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
         }
         val reactionList = reactions(o)
         val stats = o.o("engagementStats")
+        val variants = variants(o)
+        // the version in the reader's language comes first, else the one the author marked as the default
+        val first = variants.firstOrNull { baseLang(it.language) == readerLang } ?: variants.firstOrNull { it.isDefault }
         // an article shows as its title and opening lines; the whole of it is a tap away (url)
         val title = o.str("name")
         val content = if (o.str("__typename") == "Article")
             "<p><b>${esc(title.orEmpty())}</b></p><p>${esc(o.str("excerpt").orEmpty())}</p>"
         else o.str("content").orEmpty()
+        val shownContent = first?.content?.takeIf { it.isNotBlank() } ?: content
         val quote = o.o("quotedPost")?.let { q -> (q.str("url") ?: q.str("iri"))?.let { "<p>RE: <a href=\"$it\">$it</a></p>" } }.orEmpty()
         val poll = o.o("poll")?.let { p ->
             val options = p["options"].arr().mapNotNull { it.obj() }.sortedBy { it.int("index") }
@@ -162,11 +173,13 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
             )
         }
         val card = o.o("link")?.let { l ->
-            Card(l.str("url").orEmpty(), l.str("title").orEmpty(), l.str("description").orEmpty(), l.o("image").str("url"), l.str("siteName").orEmpty())
+            Card(l.str("url").orEmpty(), l.str("title").orEmpty(), l.str("description").orEmpty(), l.o("image").str("url"), l.str("siteName").orEmpty(),
+                article_id = l.o("article").str("id"))
         }
         return Status(
             id = o.str("id").orEmpty(), created_at = o.str("published").orEmpty(),
-            content = content + quote, spoiler_text = o.str("summary")?.takeIf { o.str("__typename") != "Article" }.orEmpty(),
+            content = shownContent + quote,
+            spoiler_text = (first?.summary ?: o.str("summary"))?.takeIf { o.str("__typename") != "Article" }.orEmpty(),
             sensitive = o.bool("sensitive") || o["media"].arr().any { it.obj().bool("sensitive") },
             visibility = visibilityOf(o.str("visibility")), account = a,
             media_attachments = o["media"].arr().mapNotNull { it.obj()?.let(::media) },
@@ -178,8 +191,36 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
             reblogged = o.bool("viewerHasShared"), bookmarked = o.bool("viewerHasBookmarked"),
             tags = o["hashtags"].arr().mapNotNull { it.obj() }.map { Tag(it.str("name").orEmpty().removePrefix("#"), it.str("href").orEmpty()) },
             poll = poll, edited_at = o.str("updated")?.takeIf { it != o.str("published") },
-            language = o.str("language"), reactions = reactionList,
+            language = first?.language ?: o.str("language"), reactions = reactionList,
+            // the quote link and nothing else is added to each version, so switching keeps it
+            variants = if (variants.size > 1) variants.map { it.copy(content = it.content + quote) } else emptyList(),
+            article = o.str("__typename") == "Article",
         )
+    }
+
+    /** About the first 280 letters of an HTML text, as plain words. */
+    private fun excerpt(html: String): String {
+        val t = Regex("<[^>]+>").replace(html, " ").replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
+        return if (t.length <= 280) t else t.take(280).trimEnd() + "…"
+    }
+
+    private val readerLang: String get() = java.util.Locale.getDefault().language
+
+    private fun variants(o: JsonObject): List<ContentVariant> {
+        val article = o.str("__typename") == "Article"
+        return o["contentVariants"].arr().mapNotNull { it.obj() }.map { v ->
+            val t = v.o("translation")
+            ContentVariant(
+                language = v.str("language"),
+                // an article shows as its title and opening lines, as above
+                content = if (article) "<p><b>${esc(v.str("name") ?: o.str("name").orEmpty())}</b></p><p>${esc(excerpt(v.str("content").orEmpty()))}</p>"
+                          else v.str("content").orEmpty(),
+                summary = v.str("summary")?.takeIf { !article && it.isNotBlank() },
+                isDefault = v.bool("default"),
+                translation = t?.str("kind"), byAuthor = t.bool("byAuthor"), stale = t?.str("freshness") == "SOURCE_CHANGED",
+            )
+        }.filter { it.content.isNotBlank() }
     }
 
     /**
@@ -402,7 +443,7 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
         val n = gql("""
             query(${'$'}id: ID!) { n: node(id: ${'$'}id) { ... on Post {
               ancestors(first: 10) { edges { node { ...P } } }
-              descendants(first: 20) { edges { node { ...P } } }
+              descendants(first: 15) { edges { node { ...P } } }
             } } }
             $fragments
         """.trimIndent(), vars = { put("id", id) }).o("n")
@@ -412,6 +453,28 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
     override suspend fun status(id: String): Status =
         gql("query(${'$'}id: ID!) { n: node(id: ${'$'}id) { ...P } }\n$fragments", vars = { put("id", id) }).o("n")?.let(::post)
             ?: throw ApiException(404, "見つかりませんでした")
+
+    /**
+     * An article whole. By id, or by address (postByUrl, which also fetches one from another
+     * server). Null when it isn't an article, so the caller can open the address in the browser.
+     */
+    override suspend fun article(id: String?, url: String?): ArticleDoc? {
+        val full = "... on Article { name whole: contentVariants { $variantFields } }"
+        val n = when {
+            id != null -> gql("query(${'$'}id: ID!) { n: node(id: ${'$'}id) { ...P $full } }\n$fragments", vars = { put("id", id) }).o("n")
+            url != null -> gql("query(${'$'}u: String!) { n: postByUrl(url: ${'$'}u) { ...P $full } }\n$fragments", vars = { put("u", url) }).o("n")
+            else -> null
+        } ?: return null
+        if (n.str("__typename") != "Article") return null
+        val versions = n["whole"].arr().mapNotNull { it.obj() }.map { v ->
+            val t = v.o("translation")
+            ContentVariant(language = v.str("language"), content = v.str("content").orEmpty(), summary = v.str("summary"), isDefault = v.bool("default"),
+                translation = t?.str("kind"), byAuthor = t.bool("byAuthor"), stale = t?.str("freshness") == "SOURCE_CHANGED", title = v.str("name"))
+        }.filter { it.content.isNotBlank() }
+        val first = versions.firstOrNull { baseLang(it.language) == readerLang } ?: versions.firstOrNull { it.isDefault } ?: versions.firstOrNull()
+        return ArticleDoc(post(n), first?.title ?: n.str("name").orEmpty(), first?.content ?: n.str("content").orEmpty(), first?.language,
+            if (versions.size > 1) versions else emptyList())
+    }
 
     // ── accounts ─────────────────────────────────────────────────────────────────────────────
 

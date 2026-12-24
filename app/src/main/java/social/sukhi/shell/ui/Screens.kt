@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -140,6 +142,61 @@ fun ThreadScreen(vm: AppViewModel, s: Status, openUrl: (String) -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), state = state) {
             items(items, key = { it.id }) { x -> StatusCard(x, vm, openUrl, inThread = x.id == s.id) }
             item { Spacer(Modifier.height(80.dp)) }
+        }
+    }
+}
+
+/**
+ * An article, read whole in the app: its title, who wrote it and when, each language it is in,
+ * and the text. Below, its post, for the replies and reactions. If it can't be had, the browser.
+ */
+@Composable
+fun ArticleScreen(vm: AppViewModel, at: Screen.Article, openUrl: (String) -> Unit) {
+    val key = at.id ?: at.url.orEmpty()
+    var doc by remember(key) { mutableStateOf(at.url?.let { vm.articles[it] }) }
+    var failed by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        if (doc != null) return@LaunchedEffect
+        doc = runCatching { vm.api.article(at.id, at.url) }.getOrNull()
+        failed = doc == null
+    }
+    val d = doc
+    var lang by remember(key, d) { mutableStateOf(d?.language) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("記事", vm::pop) {
+            val link = d?.post?.url ?: at.url
+            if (link != null) IconButton(onClick = { openUrl(link) }) { Icon(Icons.Outlined.OpenInBrowser, "ブラウザでひらく", tint = Muted) }
+        }
+        when {
+            d != null -> {
+                val v = d.versions.firstOrNull { it.language == lang }
+                val title = v?.title ?: d.title
+                val body = v?.content ?: d.content
+                val onLink = remember(d.post) { linkHandler(d.post, vm, openUrl) }
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s4, vertical = Space.s3)) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                    Spacer(Modifier.height(Space.s3))
+                    Row(Modifier.fillMaxWidth().clickable { vm.openProfile(d.post.account) }, verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(d.post.account.avatar)
+                        Spacer(Modifier.width(Space.s3))
+                        Column(Modifier.weight(1f)) {
+                            EmojiText(d.post.account.name, d.post.account.emojis, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text("@${d.post.account.acct}・${ago(d.post.created_at)}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (d.versions.size > 1) Languages(d.versions, lang) { lang = it }
+                    Spacer(Modifier.height(Space.s4))
+                    RichBody(body, d.post.emojis, onLink)
+                    Spacer(Modifier.height(Space.s5))
+                    QuietButton("返信とリアクションを見る", { vm.openThread(d.post) }, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(80.dp))
+                }
+            }
+            failed -> Column(Modifier.fillMaxWidth().padding(Space.s5)) {
+                Text("この記事を、アプリでは読めませんでした。", color = Muted)
+                at.url?.let { u -> TextButton(onClick = { vm.pop(); openUrl(u) }, contentPadding = PaddingValues(0.dp)) { Text("ブラウザでひらく", color = Accent) } }
+            }
+            else -> Box(Modifier.fillMaxWidth().padding(Space.s6), Alignment.Center) { CircularProgressIndicator(color = Accent) }
         }
     }
 }

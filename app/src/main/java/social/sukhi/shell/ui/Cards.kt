@@ -51,7 +51,7 @@ fun linkHandler(s: Status, vm: AppViewModel, openUrl: (String) -> Unit): (String
         tag != null -> vm.openTag(tag)
         // a profile's address (https://host/@name, as MFM mentions are): open it here, if the server finds it
         profileRe.matches(url) -> profileRe.find(url)!!.groupValues.let { g -> vm.openAcct(g[2] + (g[3].ifEmpty { "@" + g[1] }), url, openUrl) }
-        else -> openUrl(url)
+        else -> vm.openLink(url, openUrl)
     }
 }
 
@@ -78,8 +78,12 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
     var menuOpen by remember(s.id) { mutableStateOf(false) }
     var picking by remember(s.id) { mutableStateOf(false) }
     var cwOpen by remember(s.id) { mutableStateOf(s.spoiler_text.isBlank()) }
-    val said = describe(s, vm, cwOpen, if (boosted) s0.account.name else null)
-    val acts = statusActions(s, vm, onLink, cwOpen, { cwOpen = it }, { picking = true }, { menuOpen = true })
+    // a post written in several languages: the one being read (it starts as the one shown first)
+    var lang by remember(s.id) { mutableStateOf(s.language) }
+    val shown = remember(s, lang) { s.inLanguage(lang) }
+    val said = describe(shown, vm, cwOpen, if (boosted) s0.account.name else null)
+    val acts = statusActions(s, vm, onLink, cwOpen, { cwOpen = it }, { picking = true }, { menuOpen = true }) +
+        s.variants.filter { it.language != lang }.map { v -> CustomAccessibilityAction("${langName(v.language)}で読む") { lang = v.language; true } }
     Column(
         Modifier.fillMaxWidth().clickable(onClickLabel = "投稿をひらく") { vm.openThread(s) }
             .semantics { contentDescription = said; customActions = acts }
@@ -121,14 +125,21 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     StatusMenu(s, vm, openUrl, menuOpen) { menuOpen = it }
                 }
                 Column(Modifier.clearAndSetSemantics {}) {
-                    Body(s, vm, inThread, onLink, cwOpen) { cwOpen = it }
-                    Translate(s, vm, onLink, openUrl)
+                    Body(shown, vm, inThread, onLink, cwOpen) { cwOpen = it }
+                    if (s.variants.size > 1) Languages(s.variants, lang) { lang = it }
+                    Translate(shown, vm, onLink, openUrl)
+                }
+                // an article shows its title and opening; the whole of it opens here, not in the browser
+                if (s.article) TextButton(onClick = { vm.openArticle(s.id) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.clearAndSetSemantics {}) {
+                    Icon(Icons.Outlined.Article, null, tint = Accent, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("記事を読む", color = Accent)
                 }
                 Media(s, vm)
                 s.poll?.let { Poll(s, it, vm) }
                 s.card?.takeIf { s.media_attachments.isEmpty() && it.url.isNotBlank() }?.let { c ->
                     Spacer(Modifier.height(8.dp))
-                    OutlinedCard(onClick = { openUrl(c.url) }, shape = RoundedCornerShape(Radius.card), border = BorderStroke(1.dp, Line), colors = CardDefaults.outlinedCardColors(containerColor = Sheet)) {
+                    OutlinedCard(onClick = { c.article_id?.let(vm::openArticle) ?: onLink(c.url) }, shape = RoundedCornerShape(Radius.card), border = BorderStroke(1.dp, Line), colors = CardDefaults.outlinedCardColors(containerColor = Sheet)) {
                         c.image?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(140.dp)) }
                         Column(Modifier.padding(12.dp)) {
                             Text(c.provider_name.ifBlank { c.url }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -235,6 +246,35 @@ private fun Body(s: Status, vm: AppViewModel, expandedByDefault: Boolean, onLink
     if (!s.mfm.isNullOrBlank()) MfmBody(remember(s, vm, onLink) { MfmPost(s, vm, onLink) }, collapsed = long && !expanded)
     else RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
     if (long && !expanded) TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(0.dp)) { Text("続きを読む", color = Accent) }
+}
+
+/** A language's own name for itself ("English", "한국어"), from a BCP 47 tag. */
+fun langName(tag: String?): String {
+    if (tag.isNullOrBlank()) return "もとのことば"
+    val l = java.util.Locale.forLanguageTag(tag)
+    return l.getDisplayName(l).takeIf { it.isNotBlank() && it != tag } ?: tag
+}
+
+/**
+ * A post written in several languages: one pill each, to read it in another. Under them, when the
+ * version being read is a translation, how it was made (as the server says; "unknown" says nothing),
+ * and that the original changed since, if it did. TalkBack gets the same as actions on the post.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Languages(variants: List<ContentVariant>, lang: String?, pick: (String?) -> Unit) {
+    FlowRow(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+        variants.forEach { v -> SukhiTab(langName(v.language), v.language == lang, { pick(v.language) }) }
+    }
+    val v = variants.firstOrNull { it.language == lang } ?: return
+    val how = when (v.translation) {
+        "HUMAN" -> if (v.byAuthor) "書いた人の訳" else "人の訳"
+        "MACHINE" -> "機械翻訳"
+        "MACHINE_REVIEWED" -> "機械翻訳を人が見直したもの"
+        else -> null
+    }
+    val note = listOfNotNull(how, if (v.stale) "訳のあとで、もとの投稿が変わっています" else null).joinToString("・")
+    if (note.isNotEmpty()) Text(note, color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.s1))
 }
 
 /**
@@ -408,6 +448,7 @@ private fun statusActions(
     react: () -> Unit, menu: () -> Unit,
 ): List<CustomAccessibilityAction> = buildList {
     fun act(label: String, f: () -> Unit) = add(CustomAccessibilityAction(label) { f(); true })
+    if (s.article) act("記事を読む") { vm.openArticle(s.id) }
     act("返信") { vm.compose(s) }
     act(if (s.reblogged) "ブーストをやめる" else "ブースト") { vm.toggle(s, "boost") }
     act(if (s.favourited) "お気に入りから外す" else "お気に入り") { vm.toggle(s, "fav") }
