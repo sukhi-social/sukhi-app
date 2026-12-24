@@ -157,7 +157,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
     val list = remember(html) { blocks(html) }
     // a quote inside can be in another language than what quotes it
     val l = remember(html, lang) { textLang(lang, htmlToText(html)) }
-    val type = typeIn(l)
+    val type = typeIn(l, page = true)
     val reading = type.article(l)
     val link = Accent
     val quiet = Muted
@@ -174,7 +174,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
                     val styled = remember(r, indent, l) {
                         buildAnnotatedString {
                             withStyleParagraph(indent) { append(r.text) }
-                        }.inScripts(l)
+                        }.inScripts(l, page = true)
                     }
                     Text(styled, inlineContent = r.inline, style = reading)
                     prevParagraph = true
@@ -182,7 +182,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
                 "h1", "h2", "h3", "h4", "h5", "h6" -> {
                     val r = remember(b.html, emojis, link, quiet) { richFromHtml(b.html, emojis, link, quiet, onLink) }
                     val style = when (b.tag) { "h1", "h2" -> type.titleLarge; "h3" -> type.titleMedium; else -> type.titleSmall }
-                    Text(remember(r, l) { r.text.inScripts(l) }, inlineContent = r.inline, style = style, fontWeight = FontWeight.Bold,
+                    Text(remember(r, l) { r.text.inScripts(l, page = true) }, inlineContent = r.inline, style = style, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = Space.s3).semantics { heading() })
                     prevParagraph = false
                 }
@@ -195,7 +195,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
                             val r = remember(it.html, emojis, link, quiet) { richFromHtml(it.html, emojis, link, quiet, onLink) }
                             Row(Modifier.padding(start = step * it.depth)) {
                                 Text(it.marker, color = Muted, style = reading.copy(lineHeight = 1.6.em), modifier = Modifier.widthIn(min = step))
-                                Text(remember(r, l) { r.text.inScripts(l) }, inlineContent = r.inline, style = reading.copy(lineHeight = 1.6.em), modifier = Modifier.weight(1f))
+                                Text(remember(r, l) { r.text.inScripts(l, page = true) }, inlineContent = r.inline, style = reading.copy(lineHeight = 1.6.em), modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -212,7 +212,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
                                 if (nested < 4) ArticleBody(b.html, lang, emojis, onLink, nested + 1)
                                 else {
                                     val r = remember(b.html, emojis, link, quiet) { richFromHtml(b.html, emojis, link, quiet, onLink) }
-                                    Text(remember(r, l) { r.text.inScripts(l) }, inlineContent = r.inline, style = reading)
+                                    Text(remember(r, l) { r.text.inScripts(l, page = true) }, inlineContent = r.inline, style = reading)
                                 }
                             }
                         }
@@ -233,7 +233,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.sm)))
                     }
                     Regex("""<figcaption\b[^>]*>([\s\S]*?)</figcaption>""").find(b.html)?.let {
-                        Words(htmlToText(it.groupValues[1]), lang = l, role = { bodySmall }, color = Muted)
+                        Words(htmlToText(it.groupValues[1]), lang = l, role = { bodySmall }, color = Muted, page = true)
                     }
                     prevParagraph = false
                 }
