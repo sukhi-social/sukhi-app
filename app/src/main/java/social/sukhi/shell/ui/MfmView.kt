@@ -70,19 +70,20 @@ class MfmPost(val status: Status, val vm: AppViewModel, val onLink: (String) -> 
 fun MfmBody(post: MfmPost, collapsed: Boolean, modifier: Modifier = Modifier) {
     val src = post.status.mfm.orEmpty()
     val nodes = remember(src) { parseMfm(src) }
-    val style = MaterialTheme.typography.bodyLarge
+    val lang = remember(nodes, post.status.language) { textLang(post.status.language, mfmToPlain(nodes)) }
+    val style = typeIn(lang).bodyLarge
     val lh = style.lineHeight
     val lineDp = with(LocalDensity.current) {
         when { lh.isSp -> lh.toDp(); lh.isEm && style.fontSize.isSp -> (style.fontSize.value * lh.value).sp.toDp(); else -> 26.dp }
     }
     Column(modifier.let { if (collapsed) it.heightIn(max = lineDp * 7).clipToBounds() else it }) {
-        MfmBlocks(nodes, post, style, TextAlign.Start)
+        MfmBlocks(nodes, post, style, TextAlign.Start, lang)
     }
 }
 
 /** Nodes as blocks: runs of inline nodes become one text, each block node its own part. */
 @Composable
-private fun MfmBlocks(nodes: List<MfmNode>, post: MfmPost, style: TextStyle, align: TextAlign) {
+private fun MfmBlocks(nodes: List<MfmNode>, post: MfmPost, style: TextStyle, align: TextAlign, lang: String) {
     val parts = remember(nodes) {
         val out = ArrayList<List<MfmNode>>(); var run = ArrayList<MfmNode>()
         for (n in nodes) {
@@ -94,21 +95,21 @@ private fun MfmBlocks(nodes: List<MfmNode>, post: MfmPost, style: TextStyle, ali
     }
     parts.forEach { p ->
         val n = p.singleOrNull()
-        if (n != null && n.isBlock) MfmBlock(n, post, style, align) else MfmText(p, post, style, align)
+        if (n != null && n.isBlock) MfmBlock(n, post, style, align, lang) else MfmText(p, post, style, align, lang)
     }
 }
 
 @Composable
-private fun MfmBlock(n: MfmNode, post: MfmPost, style: TextStyle, align: TextAlign) {
+private fun MfmBlock(n: MfmNode, post: MfmPost, style: TextStyle, align: TextAlign, lang: String) {
     val c = SukhiTheme.colors
     val mono = style.copy(fontFamily = FontFamily.Monospace, fontSize = style.fontSize * 0.9f, lineHeight = 1.5.em)
     when (n) {
         is MfmNode.Quote -> Row(Modifier.padding(vertical = 4.dp).height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(c.borderStrong))
-            Column(Modifier.padding(start = 10.dp)) { MfmBlocks(n.children, post, style.copy(color = c.textMuted), align) }
+            Column(Modifier.padding(start = 10.dp)) { MfmBlocks(n.children, post, style.copy(color = c.textMuted), align, lang) }
         }
         is MfmNode.Center -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            MfmBlocks(n.children, post, style, TextAlign.Center)
+            MfmBlocks(n.children, post, style, TextAlign.Center, lang)
         }
         is MfmNode.CodeBlock -> Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).background(c.fillSoft)
             .horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -140,7 +141,7 @@ private class Built(val text: AnnotatedString, val inline: Map<String, InlineTex
 /** Building one Text: the spans, and the boxes and emoji drawn inline. */
 private class Builder(
     val post: MfmPost, val base: TextStyle, val scale: Float, val measurer: TextMeasurer, val density: Density,
-    val colors: SukhiColors, val reveal: SnapshotStateMap<String, Boolean>,
+    val colors: SukhiColors, val reveal: SnapshotStateMap<String, Boolean>, val lang: String,
 ) {
     val b = AnnotatedString.Builder()
     val inline = LinkedHashMap<String, InlineTextContent>()
@@ -148,7 +149,7 @@ private class Builder(
     private var n = 0
     private val byCode = post.status.emojis.associateBy { it.shortcode }
 
-    fun build(nodes: List<MfmNode>): Built { nodes.forEach(::node); return Built(b.toAnnotatedString(), inline, placeholders) }
+    fun build(nodes: List<MfmNode>): Built { nodes.forEach(::node); return Built(b.toAnnotatedString().inScripts(lang), inline, placeholders) }
 
     private fun place(alt: String, p: Placeholder, content: @Composable (String) -> Unit) {
         val id = "mfm${n++}"
@@ -252,7 +253,7 @@ private class Builder(
     /** A box of its own: measure what it holds, leave that much room, and draw it transformed there. */
     private fun box(f: MfmNode.Fn) {
         val size = base.fontSize * (scale * extra)
-        val inner = Builder(post, base.copy(fontSize = size), 1f, measurer, density, colors, reveal)
+        val inner = Builder(post, base.copy(fontSize = size), 1f, measurer, density, colors, reveal, lang)
         val a = f.args
         val ruby = f.name == "ruby"
         val (baseNodes, reading) = if (ruby) rubyParts(f.children) else f.children to null
@@ -338,15 +339,15 @@ private fun mfmColor(v: String?): Color? {
 }
 
 @Composable
-private fun MfmText(nodes: List<MfmNode>, post: MfmPost, style: TextStyle, align: TextAlign) {
+private fun MfmText(nodes: List<MfmNode>, post: MfmPost, style: TextStyle, align: TextAlign, lang: String) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val colors = SukhiTheme.colors
     val reveal = remember { mutableStateMapOf<String, Boolean>() }
     // trim the line breaks at the edges of a run: the blocks around it already part it
     val trimmed = remember(nodes) { trimEdges(nodes) }
-    val built = remember(trimmed, style, density, colors, post.status.emojis, post.vm.server) {
-        Builder(post, style, 1f, measurer, density, colors, reveal).build(trimmed)
+    val built = remember(trimmed, style, density, colors, lang, post.status.emojis, post.vm.server) {
+        Builder(post, style, 1f, measurer, density, colors, reveal, lang).build(trimmed)
     }
     if (built.text.isEmpty()) return
     Text(built.text, inlineContent = built.inline, style = style.copy(textAlign = align), modifier = Modifier.fillMaxWidth())

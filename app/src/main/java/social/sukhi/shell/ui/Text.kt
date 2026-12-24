@@ -42,6 +42,7 @@ import kotlinx.coroutines.async
 import java.time.Duration
 import java.time.Instant
 import social.sukhi.shell.data.Emoji
+import social.sukhi.shell.data.textLang
 
 /** Post HTML to plain text, keeping line and paragraph breaks. */
 fun htmlToText(html: String): String = toSpanned(html).toString().trim()
@@ -169,12 +170,14 @@ fun richFromHtml(html: String, emojis: List<Emoji>, linkColor: androidx.compose.
     return buildRich(plain.toString(), emojis, links, linkColor, images, quiet, quietColor, onLink)
 }
 
-/** A line of text (a name, say) that may contain custom emoji. */
+/** A line of text (a name, say) that may contain custom emoji, set in its own language ([lang] if it says one). */
 @Composable
 fun EmojiText(text: String, emojis: List<Emoji>, modifier: Modifier = Modifier, fontWeight: FontWeight? = null,
-              color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, fontSize: TextUnit = TextUnit.Unspecified, maxLines: Int = 1) {
+              color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified, fontSize: TextUnit = TextUnit.Unspecified, maxLines: Int = 1, lang: String? = null) {
     val r = remember(text, emojis) { buildRich(text, emojis, emptyList()) {} }
-    Text(r.text, inlineContent = r.inline, modifier = modifier, fontWeight = fontWeight, color = color, fontSize = fontSize, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    val l = remember(text, lang) { textLang(lang, text) }
+    val t = remember(r, l) { r.text.inScripts(l) }
+    Text(t, inlineContent = r.inline, style = typeIn(l).bodyLarge, modifier = modifier, fontWeight = fontWeight, color = color, fontSize = fontSize, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 
