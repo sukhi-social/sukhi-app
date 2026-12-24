@@ -120,13 +120,15 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     }
                     StatusMenu(s, vm, openUrl, menuOpen) { menuOpen = it }
                 }
-                Column(Modifier.clearAndSetSemantics {}) {
+                Column(Modifier.padding(top = Space.s2).clearAndSetSemantics {}) {
                     Body(shown, vm, inThread, onLink, cwOpen) { cwOpen = it }
                     if (s.variants.size > 1) Languages(s.variants, lang) { lang = it }
                     Translate(shown, vm, onLink, openUrl)
                 }
-                // an article shows its title and opening; the whole of it opens here, not in the browser
-                if (s.article) TextButton(onClick = { vm.openArticle(s.id) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.clearAndSetSemantics {}) {
+                // an article shows its title and opening; the whole of it opens here, not in the browser.
+                // When its link card already opens it, the card is the way in, and the button would only
+                // say the same thing a second time.
+                if (s.article && s.card?.article_id == null) TextButton(onClick = { vm.openArticle(s.id) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.clearAndSetSemantics {}) {
                     Icon(Icons.Outlined.Article, null, tint = Accent, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(Space.s2))
                     Text("記事を読む", color = Accent)
@@ -134,13 +136,14 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                 Media(s, vm)
                 s.poll?.let { Poll(s, it, vm) }
                 s.card?.takeIf { s.media_attachments.isEmpty() && it.url.isNotBlank() }?.let { c ->
-                    Spacer(Modifier.height(Space.s2))
+                    Spacer(Modifier.height(Space.s3))
                     OutlinedCard(onClick = { c.article_id?.let(vm::openArticle) ?: onLink(c.url) }, shape = RoundedCornerShape(Radius.card), border = BorderStroke(1.dp, Line), colors = CardDefaults.outlinedCardColors(containerColor = Sheet)) {
                         c.image?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(140.dp)) }
-                        Column(Modifier.padding(Space.s3)) {
-                            Words(c.provider_name.ifBlank { c.url }, lang = "en", color = Muted, fontSize = 12.sp, maxLines = 1)
-                            Words(c.title, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                            if (c.description.isNotBlank()) Words(c.description, color = Muted, fontSize = 13.sp, maxLines = 2)
+                        // site, title, description: a small step between each, and lines in each held close
+                        Column(Modifier.padding(Space.s3), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+                            Words(c.provider_name.ifBlank { c.url }, lang = "en", role = { bodySmall }, color = Muted, maxLines = 1)
+                            Words(c.title, role = { bodyLarge.copy(lineHeight = bodyLarge.fontSize * 1.35f) }, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            if (c.description.isNotBlank()) Words(c.description, role = { bodyMedium }, color = Muted, maxLines = 2)
                         }
                     }
                 }
@@ -176,7 +179,8 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
 @Composable
 private fun Reactions(list: List<Reaction>, toggle: (Reaction) -> Unit) {
     if (list.isEmpty()) return
-    FlowRow(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s1), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
+    // the chips keep a 48 touch room, so their row starts a little closer than the blocks above
+    FlowRow(Modifier.padding(top = Space.s1), horizontalArrangement = Arrangement.spacedBy(Space.s1), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
         list.forEach { r ->
             ReactionChip(r.count, r.me, r.label, onClick = { toggle(r) }) {
                 val img = r.image
@@ -260,7 +264,7 @@ fun langName(tag: String?): String {
 @Composable
 fun Languages(variants: List<ContentVariant>, lang: String?, pick: (String?) -> Unit) {
     FlowRow(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s2), verticalArrangement = Arrangement.spacedBy(Space.s1)) {
-        variants.forEach { v -> SukhiTab(langName(v.language), v.language == lang, { pick(v.language) }) }
+        variants.forEach { v -> SukhiTab(langName(v.language), v.language == lang, { pick(v.language) }, lang = v.language) }
     }
     val v = variants.firstOrNull { it.language == lang } ?: return
     val how = when (v.translation) {
@@ -324,7 +328,7 @@ private fun Media(s: Status, vm: AppViewModel) {
     val media = s.media_attachments
     if (media.isEmpty()) return
     var shown by remember(s.id) { mutableStateOf(!s.sensitive) }
-    Spacer(Modifier.height(Space.s2))
+    Spacer(Modifier.height(Space.s3))
     if (!shown) {
         Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(Radius.sm)).background(FillActive).clickable(onClickLabel = "見る") { shown = true }, Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -373,7 +377,7 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
     val closed = poll.expired || poll.voted
     var picked by remember(poll.id) { mutableStateOf(setOf<Int>()) }
     val total = poll.options.sumOf { it.votes_count ?: 0 }.coerceAtLeast(1)
-    Spacer(Modifier.height(Space.s2))
+    Spacer(Modifier.height(Space.s3))
     poll.options.forEachIndexed { i, o ->
         if (closed) {
             val n = o.votes_count ?: 0

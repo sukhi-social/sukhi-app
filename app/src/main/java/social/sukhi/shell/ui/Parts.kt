@@ -54,7 +54,7 @@ fun SectionHead(text: String, modifier: Modifier = Modifier) =
  * pill, and the current one filled with the deep orange.
  */
 @Composable
-fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, lang: String? = null) {
     val c = SukhiTheme.colors
     Box(
         modifier.minimumInteractiveComponentSize()
@@ -65,7 +65,8 @@ fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
             .padding(horizontal = Space.s4),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (selected) c.onAccent else c.text, style = MaterialTheme.typography.bodyMedium,
+        // a language's own name is set in that language's letters and spacing ("English" in Nunito)
+        Text(label, color = if (selected) c.onAccent else c.text, style = if (lang != null) typeIn(lang).bodyMedium else MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
     }
 }
