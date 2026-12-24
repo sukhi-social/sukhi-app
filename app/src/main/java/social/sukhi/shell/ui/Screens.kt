@@ -175,7 +175,7 @@ fun ArticleScreen(vm: AppViewModel, at: Screen.Article, openUrl: (String) -> Uni
                 val onLink = remember(d.post) { linkHandler(d.post, vm, openUrl) }
                 // room under the bar before the title, as a page has above its heading
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s4, end = Space.s4, top = Space.s6, bottom = Space.s3)) {
-                    Words(title, Modifier.semantics { heading() }, lang = lang ?: d.language, role = { headlineSmall })
+                    Words(title, Modifier.semantics { heading() }, lang = lang ?: d.language, role = { headlineSmall }, page = true)
                     Spacer(Modifier.height(Space.s4))
                     Row(Modifier.fillMaxWidth().clickable { vm.openProfile(d.post.account) }, verticalAlignment = Alignment.CenterVertically) {
                         Avatar(d.post.account.avatar)

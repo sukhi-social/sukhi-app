@@ -50,6 +50,22 @@ fun textLang(declared: String?, text: String): String {
 
 class ScriptRun(val script: Script, val start: Int, val end: Int)
 
+private const val OPEN = "([{“‘"
+private const val CLOSE = ")]}”’"
+
+/** A run with the other half of a pair it already holds one half of, right at its edge: “stable” and not “stable + ”. */
+private fun paired(text: CharSequence, r: ScriptRun): ScriptRun {
+    val opened = ArrayDeque<Int>(); val closed = ArrayList<Int>()
+    for (i in r.start until r.end) {
+        val o = OPEN.indexOf(text[i]); val c = CLOSE.indexOf(text[i])
+        if (o >= 0) opened.addLast(o) else if (c >= 0) { if (opened.lastOrNull() == c) opened.removeLast() else if (opened.isEmpty()) closed += c }
+    }
+    var start = r.start; var end = r.end
+    while (end < text.length && opened.isNotEmpty() && CLOSE.indexOf(text[end]) == opened.last()) { opened.removeLast(); end++ }
+    for (c in closed) if (start > 0 && OPEN.indexOf(text[start - 1]) == c) start-- else break
+    return if (start == r.start && end == r.end) r else ScriptRun(r.script, start, end)
+}
+
 /** [text] as runs of one script each. What sits inside a run (a space between two words) goes with it. */
 fun scriptRuns(text: CharSequence): List<ScriptRun> {
     val out = ArrayList<ScriptRun>()
@@ -63,5 +79,5 @@ fun scriptRuns(text: CharSequence): List<ScriptRun> {
         end = i + 1
     }
     script?.let { out += ScriptRun(it, start, end) }
-    return out
+    return out.map { paired(text, it) }
 }

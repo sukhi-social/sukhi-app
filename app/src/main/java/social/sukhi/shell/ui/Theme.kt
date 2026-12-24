@@ -2,6 +2,7 @@ package social.sukhi.shell.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.googlefonts.Font
@@ -10,10 +11,14 @@ import social.sukhi.shell.R
 import social.sukhi.shell.data.UI_LANG
 
 /*
- * The faces of about.sukhi.social and web-next: Zen Maru Gothic for Japanese, Gothic A1 for
- * Korean, Nunito for Latin and Cyrillic. The system's font provider fetches them, so the app
- * doesn't carry them (a weight of Zen Maru Gothic alone is ~4 MB). Until one arrives, and on a
- * device without the provider, text is in the system font.
+ * Zen Maru Gothic for Japanese and Nunito for Latin and Cyrillic, as on the web. The system's font
+ * provider fetches them, so the app doesn't carry them (a weight of Zen Maru Gothic alone is
+ * ~4 MB). Until one arrives, and on a device without the provider, text is in the system font.
+ *
+ * Korean comes with the app, since the provider has neither face: Pretendard for what flows past
+ * (posts, names, notices), whose words stand apart at a glance, and NanumSquareRound for an
+ * article, round and slower to read. Both are under the SIL Open Font License, kept as released;
+ * its text is in assets/licenses.
  */
 private val provider = GoogleFont.Provider(
     providerAuthority = "com.google.android.gms.fonts",
@@ -30,11 +35,12 @@ private fun family(name: String): FontFamily = GoogleFont(name).let { f ->
 }
 
 private val japanese = family("Zen Maru Gothic")
-private val korean = family("Gothic A1")
+private val korean = FontFamily(Font(R.font.pretendard_regular, FontWeight.Normal), Font(R.font.pretendard_bold, FontWeight.Bold))
+private val koreanPage = FontFamily(Font(R.font.nanum_square_round_regular, FontWeight.Normal), Font(R.font.nanum_square_round_bold, FontWeight.Bold))
 private val latin = family("Nunito")
 
-/** The letters for text in [lang]. Chinese keeps the Japanese face, and the system's for what it lacks. */
-fun familyFor(lang: String): FontFamily = when (lang) { "ja", "zh" -> japanese; "ko" -> korean; else -> latin }
+/** The letters for text in [lang], on an article's [page] or not. Chinese keeps the Japanese face, and the system's for what it lacks. */
+fun familyFor(lang: String, page: Boolean = false): FontFamily = when (lang) { "ja", "zh" -> japanese; "ko" -> if (page) koreanPage else korean; else -> latin }
 
 /** Follows the device: light paper by day, the lamp-lit room when the system is dark. */
 @Composable

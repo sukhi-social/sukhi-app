@@ -133,8 +133,19 @@ val Danger: Color @Composable @ReadOnlyComposable get() = SukhiTheme.colors.dang
 val FillSoft: Color @Composable @ReadOnlyComposable get() = SukhiTheme.colors.fillSoft
 val FillActive: Color @Composable @ReadOnlyComposable get() = SukhiTheme.colors.fillActive
 
-/** Space between letters, by the language of the text: Japanese a little open, Korean a little tight. */
-fun trackingFor(lang: String): TextUnit = when (lang) { "ja" -> 0.075.em; "ko" -> (-0.02).em; else -> 0.em }
+/**
+ * Space between letters, by the language of the text: Japanese a little open. Korean by its face:
+ * Pretendard as drawn, only its titles a touch closer; the face of an article's [page] tighter.
+ */
+fun trackingFor(lang: String, page: Boolean = false, size: Float = 17f): TextUnit = when {
+    lang == "ja" -> 0.075.em
+    lang != "ko" -> 0.em
+    page -> if (size >= 19f) (-0.02).em else if (size < 15f) (-0.015).em else (-0.03).em
+    else -> if (size >= 19f) (-0.01).em else 0.em
+}
+
+/** The spacing on a space between Korean words: wider than between letters, so each word holds together. */
+val KoreanWordGap = 0.02.em
 
 /**
  * Languages that want more room between lines than Latin does: Japanese, Chinese and Korean letters
@@ -144,10 +155,11 @@ private val roomy = setOf("ja", "zh", "ko", "th", "lo", "km", "my", "hi", "mr", 
 
 /**
  * Type, as web-next: one size step per role, line height 1.6, and the spacing of the text's
- * language. Latin letters are smaller in their line, so theirs sit a little closer.
+ * language. Latin letters are smaller in their line, so theirs sit a little closer. Pretendard
+ * looks small beside the others, so Korean outside an article's [page] is half a step larger.
  */
-fun sukhiTypography(family: FontFamily = FontFamily.Default, lang: String = "ja"): Typography {
-    val tracking = trackingFor(lang)
+fun sukhiTypography(family: FontFamily = FontFamily.Default, lang: String = "ja", page: Boolean = false): Typography {
+    val grow = if (lang == "ko" && !page) 0.5f else 0f
     fun s(size: Float, weight: FontWeight = FontWeight.Normal, leading: Float = 1.6f): TextStyle {
         val l = when {
             lang in roomy -> leading
@@ -155,7 +167,7 @@ fun sukhiTypography(family: FontFamily = FontFamily.Default, lang: String = "ja"
             size > 14f -> 1.55f
             else -> 1.5f
         }
-        return TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = (size * l).sp, fontWeight = weight, letterSpacing = tracking)
+        return TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = (size * l).sp, fontWeight = weight, letterSpacing = trackingFor(lang, page, size))
     }
     return Typography(
         displaySmall = s(34f, FontWeight.Bold, 1.3f),   // --text-2xl
@@ -164,8 +176,8 @@ fun sukhiTypography(family: FontFamily = FontFamily.Default, lang: String = "ja"
         titleLarge = s(22f, FontWeight.Bold, 1.4f),
         titleMedium = s(19f, FontWeight.Bold, 1.45f),   // --text-lg
         titleSmall = s(17f, FontWeight.Bold),
-        bodyLarge = s(17f),                             // --text-base: what Text uses by default
-        bodyMedium = s(14f),                            // --text-sm
+        bodyLarge = s(17f + grow),                      // --text-base: what Text uses by default
+        bodyMedium = s(14f + grow),                     // --text-sm
         bodySmall = s(12f),
         labelLarge = s(15f, FontWeight.Bold, 1.3f),     // buttons
         labelMedium = s(12f, FontWeight.Bold, 1.3f),    // section heads
