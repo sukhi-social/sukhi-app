@@ -186,7 +186,7 @@ fun ArticleScreen(vm: AppViewModel, at: Screen.Article, openUrl: (String) -> Uni
                     }
                     if (d.versions.size > 1) Languages(d.versions, lang) { lang = it }
                     Spacer(Modifier.height(Space.s4))
-                    RichBody(body, d.post.emojis, onLink)
+                    ArticleBody(body, lang ?: d.language, d.post.emojis, onLink)
                     Spacer(Modifier.height(Space.s5))
                     QuietButton("返信とリアクションを見る", { vm.openThread(d.post) }, Modifier.fillMaxWidth())
                     Spacer(Modifier.height(80.dp))
