@@ -200,7 +200,11 @@ class HackersPubApi(store: Store, token: String?, origin: String?) : Api(store, 
 
     /** About the first 280 letters of an HTML text, as plain words. */
     private fun excerpt(html: String): String {
-        val t = Regex("<[^>]+>").replace(html, " ").replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
+        // a block's end is a space between words; an inline tag (a mention, a link, its face) is nothing,
+        // so "(@name)" stays "(@name)" and not "( @ name )"
+        val t = html.replace(Regex("(?i)<(br|/p|/div|/li|/h[1-6]|/blockquote|/pre|/tr|/td)\\b[^>]*>"), " ")
+            .replace(Regex("""<span class="name">"""), " ")
+            .replace(Regex("<[^>]+>"), "").replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
             .replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").replace(Regex("\\s+"), " ").trim()
         return if (t.length <= 280) t else t.take(280).trimEnd() + "…"
     }

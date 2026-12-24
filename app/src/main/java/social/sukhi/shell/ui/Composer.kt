@@ -133,29 +133,32 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
     val field = RoundedCornerShape(Radius.sm)
     val fc = sukhiFieldColors()
     ModalBottomSheet(onDismissRequest = leave, containerColor = Paper, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())) {
-            reply?.let { Text("${it.account.name} に返信", color = Muted, fontSize = 13.sp) }
-            if (editing != null) Text("投稿を編集", color = Muted, fontSize = 13.sp)
+        // One rhythm for the whole sheet: s3 between its parts, the page's s4 at the sides, room under
+        // the handle at the top and above the system bar at the bottom.
+        Column(Modifier.padding(horizontal = Space.s4).navigationBarsPadding().imePadding().verticalScroll(rememberScrollState())
+            .padding(top = Space.s1, bottom = Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+            reply?.let { Text("${it.account.name} に返信", color = Muted, style = MaterialTheme.typography.bodySmall) }
+            if (editing != null) Text("投稿を編集", color = Muted, style = MaterialTheme.typography.bodySmall)
             if (restored) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("下書きからつづけています", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("下書きからつづけています", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 TextButton({
                     text = startText; cw = ""; cwOn = false; visibility = startVisibility; sensitive = false
                     attach.clear(); poll.clear(); pollMultiple = false; restored = false
                     draftKey?.let(vm::dropDraft)
-                }) { Text("下書きを捨てる", color = Danger, fontSize = 13.sp) }
+                }) { Text("下書きを捨てる", color = Danger, style = MaterialTheme.typography.bodySmall) }
             }
-            if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), textStyle = typeIn(textLang(null, cw)).bodyLarge, singleLine = true, placeholder = { Text("注意書き(CW)") }, shape = field, colors = fc)
+            if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth(), textStyle = typeIn(textLang(null, cw)).bodyLarge, singleLine = true, placeholder = { Text("注意書き(CW)") }, shape = field, colors = fc)
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 130.dp), textStyle = typeIn(textLang(null, text)).bodyLarge, placeholder = { Text("いまどうしてる？") }, shape = field, colors = fc)
 
-            if (attach.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (attach.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                 items(attach) { a ->
                     Box(Modifier.size(84.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).clickable(enabled = a.media != null) { altFor = a }) {
                         AsyncImage(a.uri ?: a.media?.preview_url ?: a.media?.url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         when {
                             a.uploading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp), color = Accent, strokeWidth = 2.dp)
-                            a.error != null -> Text("失敗", color = Color.White, modifier = Modifier.align(Alignment.Center).background(Danger.copy(alpha = 0.85f)).padding(4.dp), fontSize = 12.sp)
-                            a.alt.isBlank() -> Text("ALT +", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
-                            else -> Text("ALT", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+                            a.error != null -> Text("失敗", color = Color.White, modifier = Modifier.align(Alignment.Center).background(Danger.copy(alpha = 0.85f)).padding(Space.s1), fontSize = 12.sp)
+                            a.alt.isBlank() -> Text("ALT +", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(Space.s1).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = Space.s1))
+                            else -> Text("ALT", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomStart).padding(Space.s1).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = Space.s1))
                         }
                         if (editing == null || a.uri != null) IconButton({ attach.remove(a) }, Modifier.align(Alignment.TopEnd).size(28.dp)) {
                             Icon(Icons.Filled.Close, "外す", tint = Color.White, modifier = Modifier.background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(3.dp))
@@ -163,16 +166,16 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                     }
                 }
             }
-            attach.firstOrNull { it.error != null }?.let { Text(it.error!!, color = Danger, fontSize = 13.sp) }
+            attach.firstOrNull { it.error != null }?.let { Text(it.error!!, color = Danger, style = MaterialTheme.typography.bodySmall) }
 
-            if (poll.isNotEmpty() && editing == null) Column(Modifier.padding(top = 8.dp)) {
+            if (poll.isNotEmpty() && editing == null) Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
                 poll.forEachIndexed { i, o ->
-                    OutlinedTextField(o, { poll[i] = it }, Modifier.fillMaxWidth().padding(vertical = 2.dp), singleLine = true, placeholder = { Text("選択肢 ${i + 1}") }, shape = field, colors = fc,
+                    OutlinedTextField(o, { poll[i] = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("選択肢 ${i + 1}") }, shape = field, colors = fc,
                         trailingIcon = { if (poll.size > 2) IconButton({ poll.removeAt(i) }) { Icon(Icons.Filled.Close, "消す") } })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (poll.size < 4) TextButton({ poll.add("") }) { Text("選択肢を足す", color = Accent) }
-                    Spacer(Modifier.weight(1f)); Text("複数選べる", color = Muted, fontSize = 13.sp); Switch(pollMultiple, { pollMultiple = it }, colors = sukhiSwitchColors())
+                    Spacer(Modifier.weight(1f)); Text("複数選べる", color = Muted, style = MaterialTheme.typography.bodySmall); Spacer(Modifier.width(Space.s2)); Switch(pollMultiple, { pollMultiple = it }, colors = sukhiSwitchColors())
                 }
             }
 
@@ -188,22 +191,24 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                 if (attach.isNotEmpty()) IconButton({ sensitive = !sensitive }) { Icon(if (sensitive) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "センシティブ", tint = if (sensitive) Accent else Muted) }
                 Box {
                     val cur = visibilities.first { it.first == visibility }
-                    TextButton({ vMenu = true }, enabled = editing == null) { Icon(cur.third, null, tint = Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(cur.second, color = Accent, fontSize = 13.sp) }
+                    TextButton({ vMenu = true }, enabled = editing == null) { Icon(cur.third, null, tint = Accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(Space.s1)); Text(cur.second, color = Accent, style = MaterialTheme.typography.labelLarge) }
                     DropdownMenu(vMenu, { vMenu = false }) {
                         visibilities.forEach { (v, label, icon) -> DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(icon, null) }, onClick = { visibility = v; vMenu = false }) }
                     }
                 }
             }
-            if (big) {
-                FlowRow(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.Center) { tools() }
-                Text("$left", color = if (left < 0) Danger else Muted, fontSize = 13.sp, modifier = Modifier.align(Alignment.End))
-            } else Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            // the tools sit against the edge as icon buttons do (their own 48 holds the room), so the
+            // first icon lines up with the field's left edge
+            if (big) Column {
+                FlowRow(Modifier.fillMaxWidth().offset(x = -Space.s3), verticalArrangement = Arrangement.Center) { tools() }
+                Text("$left", color = if (left < 0) Danger else Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.End))
+            } else Row(Modifier.fillMaxWidth().offset(x = -Space.s3), verticalAlignment = Alignment.CenterVertically) {
                 tools()
                 Spacer(Modifier.weight(1f))
-                Text("$left", color = if (left < 0) Danger else Muted, fontSize = 13.sp)
+                Text("$left", color = if (left < 0) Danger else Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.offset(x = Space.s3))
             }
-            err?.let { Text(it, color = Danger, fontSize = 13.sp) }
-            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            err?.let { Text(it, color = Danger, style = MaterialTheme.typography.bodySmall) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = leave) { Text("やめる", color = Muted) }
                 Spacer(Modifier.width(Space.s2))
                 PrimaryButton(if (busy) "送っています" else if (editing != null) "保存" else "送る", enabled = hasContent && !over && ready && pollOk && !busy, onClick = {

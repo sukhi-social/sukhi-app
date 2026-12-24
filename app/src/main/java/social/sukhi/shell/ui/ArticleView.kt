@@ -161,7 +161,9 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
     val reading = type.article(l)
     val link = Accent
     val quiet = Muted
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+    // between blocks, more than the space between lines (1.75em leaves about 12 there), so a new
+    // paragraph reads as one
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s5)) {
         var prevParagraph = false
         list.forEach { b ->
             when (b.tag) {

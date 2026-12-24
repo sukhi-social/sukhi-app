@@ -54,7 +54,7 @@ fun SectionHead(text: String, modifier: Modifier = Modifier) =
  * pill, and the current one filled with the deep orange.
  */
 @Composable
-fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, lang: String? = null) {
     val c = SukhiTheme.colors
     Box(
         modifier.minimumInteractiveComponentSize()
@@ -65,7 +65,8 @@ fun SukhiTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mo
             .padding(horizontal = Space.s4),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (selected) c.onAccent else c.text, style = MaterialTheme.typography.bodyMedium,
+        // a language's own name is set in that language's letters and spacing ("English" in Nunito)
+        Text(label, color = if (selected) c.onAccent else c.text, style = if (lang != null) typeIn(lang).bodyMedium else MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
     }
 }
@@ -242,7 +243,7 @@ fun SukhiNavBar(items: List<NavItem>, selected: Int?, onSelect: (Int) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(it.icon, null, tint = tint, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(Space.s1))
                     Text(if (it.count > 0) "${it.label} ${minOf(it.count, 99)}" else it.label, color = tint, style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (on || it.count > 0) FontWeight.Bold else FontWeight.Medium, maxLines = if (bigText) 2 else 1, overflow = TextOverflow.Ellipsis,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)

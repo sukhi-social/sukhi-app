@@ -274,7 +274,7 @@ private fun TodayScreen(vm: AppViewModel, openUrl: (String) -> Unit, go: (Tab) -
         if (switching) AccountSwitcher(vm, openUrl) { switching = false }
         Column(Modifier.padding(horizontal = Space.s4, vertical = Space.s5)) {
             Text(greet, style = MaterialTheme.typography.headlineMedium)
-            vm.me?.let { EmojiText(it.name, it.emojis, color = Muted, modifier = Modifier.padding(top = 2.dp)) }
+            vm.me?.let { EmojiText(it.name, it.emojis, color = Muted, modifier = Modifier.padding(top = Space.s1)) }
             Spacer(Modifier.height(Space.s4))
             Text("前に来てから", color = Muted, style = MaterialTheme.typography.labelMedium)
             Text(if (unread > 0) "新しい反応が $unread 件" else "新しいものはありません", modifier = Modifier.padding(top = Space.s1))
@@ -327,9 +327,9 @@ private fun AccountSwitcher(vm: AppViewModel, openUrl: (String) -> Unit, close: 
 @Composable
 private fun RoomRow(c: Conversation, vm: AppViewModel, click: () -> Unit) {
     val other = c.accounts.firstOrNull()?.let(vm::withEmojis)
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(horizontal = Space.s4, vertical = Space.s3), verticalAlignment = Alignment.CenterVertically) {
         Avatar(other?.avatar.orEmpty())
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.s3))
         Column(Modifier.weight(1f)) {
             EmojiText(other?.name ?: "(だれか)", other?.emojis.orEmpty(), fontWeight = if (c.unread) FontWeight.Bold else FontWeight.Normal)
             Words(c.last_status?.let { htmlToText(it.content) }.orEmpty(), lang = c.last_status?.language, role = { bodyMedium }, color = Muted, maxLines = 1)
@@ -355,19 +355,20 @@ private fun NotificationRow(n: Notification, unread: Boolean, vm: AppViewModel) 
         else -> Icons.Filled.Notifications to "から通知があります"
     }
     val open = { if (n.status != null) vm.openThread(n.status) else vm.openProfile(n.account) }
-    Row(Modifier.fillMaxWidth().background(if (unread) Chip else Color.Transparent).clickable(onClick = open).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)) {
+    Row(Modifier.fillMaxWidth().background(if (unread) Chip else Color.Transparent).clickable(onClick = open).padding(start = Space.s4, top = Space.s3, bottom = Space.s3, end = Space.s1)) {
         Box {
             Avatar(n.account.avatar, 40) { vm.openProfile(n.account) }
             Icon(icon, null, tint = SukhiTheme.colors.onAccent, modifier = Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(18.dp).background(Accent, CircleShape).padding(3.dp))
         }
-        Spacer(Modifier.width(14.dp))
+        // the same gap after the face as a post has, so the words of both line up
+        Spacer(Modifier.width(Space.s3))
         Column(Modifier.weight(1f)) {
             // Name on its own line: beside the sentence it was squeezed down to "…" when the name was long or all emoji.
             val who = vm.withEmojis(n.account)
             EmojiText(who.name, who.emojis, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(what, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-            n.status?.let { Words(htmlToText(it.content), Modifier.padding(top = 2.dp), lang = it.language, role = { bodyMedium }, color = Muted, maxLines = 3) }
-            Text(ago(n.created_at), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+            n.status?.let { Words(htmlToText(it.content), Modifier.padding(top = Space.s1), lang = it.language, role = { bodyMedium }, color = Muted, maxLines = 3) }
+            Text(ago(n.created_at), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.s1))
             if (n.type == "follow_request") Row(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                 PrimaryButton("許可", { vm.answerFollowRequest(n, true) })
                 QuietButton("断る", { vm.answerFollowRequest(n, false) })
