@@ -88,14 +88,14 @@ fun <T> FeedList(feed: Feed<T>, modifier: Modifier = Modifier, header: (LazyList
             items(feed.items, key = { feed.keyOf(it) }) { row(it) }
             item {
                 when {
-                    feed.error != null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    feed.error != null -> Column(Modifier.fillMaxWidth().padding(Space.s6), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("読み込めませんでした", color = Muted)
                         Text(feed.error.orEmpty(), color = Muted, fontSize = 12.sp, maxLines = 2)
                         TextButton(onClick = { if (feed.items.isEmpty()) feed.refresh() else feed.more() }) { Text("もういちど", color = Accent) }
                     }
                     feed.loading && feed.items.isNotEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator(color = Accent, modifier = Modifier.size(24.dp)) }
-                    feed.loaded && feed.items.isEmpty() -> Text(empty, color = Muted, modifier = Modifier.fillMaxWidth().padding(32.dp), textAlign = TextAlign.Center)
-                    feed.ended && feed.items.isNotEmpty() -> Text("ここまで", color = Muted, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center)
+                    feed.loaded && feed.items.isEmpty() -> Text(empty, color = Muted, modifier = Modifier.fillMaxWidth().padding(Space.s8), textAlign = TextAlign.Center)
+                    feed.ended && feed.items.isNotEmpty() -> Text("ここまで", color = Muted, modifier = Modifier.fillMaxWidth().padding(Space.s6), textAlign = TextAlign.Center)
                     feed.items.isNotEmpty() -> Box(Modifier.fillMaxWidth().padding(Space.s6), Alignment.Center) { QuietButton("もっと読む", feed::more) }
                 }
             }
@@ -231,7 +231,7 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
                     Box(Modifier.fillMaxWidth().height(110.dp).background(Chip)) {
                         if (account.header.isNotBlank()) AsyncImage(account.header, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     }
-                    Row(Modifier.padding(horizontal = 16.dp).offset(y = (-28).dp), verticalAlignment = Alignment.Bottom) {
+                    Row(Modifier.padding(horizontal = Space.s4).offset(y = (-28).dp), verticalAlignment = Alignment.Bottom) {
                         Box(Modifier.background(Paper, Radius.avatar).padding(3.dp)) { Avatar(account.avatar, 72) }
                         Spacer(Modifier.weight(1f))
                         if (!mine) {
@@ -243,26 +243,26 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
                             else PrimaryButton(label, { vm.follow(account, true) { rel = it } }, Modifier.padding(bottom = Space.s1), enabled = r != null)
                         }
                     }
-                    Column(Modifier.padding(horizontal = 16.dp).offset(y = (-20).dp)) {
+                    Column(Modifier.padding(horizontal = Space.s4).offset(y = (-20).dp)) {
                         EmojiText(account.name, account.emojis, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                         FlowRow(verticalArrangement = Arrangement.Center) {
                             Handle(account.acct)
                             if (rel?.followed_by == true) Text("　フォローされています", color = Muted, fontSize = 12.sp)
                             if (account.locked) Icon(Icons.Outlined.Lock, null, tint = Muted, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
-                        if (account.note.isNotBlank()) { Spacer(Modifier.height(8.dp)); RichBody(account.note, account.emojis, onLink) }
+                        if (account.note.isNotBlank()) { Spacer(Modifier.height(Space.s2)); RichBody(account.note, account.emojis, onLink) }
                         val big = bigText
                         account.fields.filter { it.name.isNotBlank() }.forEach { f ->
                             // large text: the label goes above its value instead of in a narrow column beside it
-                            if (big) Column(Modifier.padding(top = 6.dp)) {
+                            if (big) Column(Modifier.padding(top = Space.s2)) {
                                 Words(f.name, color = Muted, fontSize = 13.sp)
                                 RichBody(f.value, account.emojis, onLink)
-                            } else Row(Modifier.padding(top = 6.dp)) {
+                            } else Row(Modifier.padding(top = Space.s2)) {
                                 Words(f.name, Modifier.width(88.dp), color = Muted, fontSize = 13.sp)
                                 Box(Modifier.weight(1f)) { RichBody(f.value, account.emojis, onLink) }
                             }
                         }
-                        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        FlowRow(Modifier.padding(top = Space.s3), horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                             Text("${account.statuses_count} 投稿", fontSize = 13.sp, color = Muted)
                             Text("${account.following_count} フォロー", fontSize = 13.sp, color = Muted)
                             Text("${account.followers_count} フォロワー", fontSize = 13.sp, color = Muted)
@@ -297,11 +297,11 @@ fun SearchScreen(vm: AppViewModel, openUrl: (String) -> Unit) {
             leadingIcon = { Icon(Icons.Outlined.Search, null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go() }))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
-        err?.let { Text(it, color = Muted, modifier = Modifier.padding(16.dp)) }
+        err?.let { Text(it, color = Muted, modifier = Modifier.padding(Space.s4)) }
         val r = result
         LazyColumn(Modifier.fillMaxSize()) {
             if (r != null) {
-                if (r.accounts.isEmpty() && r.hashtags.isEmpty() && r.statuses.isEmpty() && !busy) item { Text("見つかりませんでした", color = Muted, modifier = Modifier.padding(24.dp)) }
+                if (r.accounts.isEmpty() && r.hashtags.isEmpty() && r.statuses.isEmpty() && !busy) item { Text("見つかりませんでした", color = Muted, modifier = Modifier.padding(Space.s6)) }
                 if (r.accounts.isNotEmpty()) { item { Section("ひと") }; items(r.accounts, key = { "a" + it.id }) { a -> AccountRow(a) { vm.openProfile(a) } } }
                 if (r.hashtags.isNotEmpty()) { item { Section("タグ") }; items(r.hashtags, key = { "t" + it.name }) { t ->
                     Text("#${t.name}", Modifier.fillMaxWidth().clickable { vm.openTag(t.name) }.padding(Space.s4), color = Accent); Hairline() } }
@@ -316,9 +316,9 @@ private fun Section(t: String) = SectionHead(t)
 
 @Composable
 fun AccountRow(a: Account, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = click).padding(horizontal = Space.s4, vertical = Space.s3), verticalAlignment = Alignment.CenterVertically) {
         Avatar(a.avatar, 44)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.s3))
         Column {
             EmojiText(a.name, a.emojis, fontWeight = FontWeight.Bold)
             Handle(a.acct)
@@ -388,12 +388,12 @@ fun ViewerScreen(vm: AppViewModel, v: Screen.Viewer) {
                 else -> ZoomImage(m) { zoomed = it }
             }
         }
-        IconButton(vm::pop, Modifier.statusBarsPadding().padding(8.dp).background(Color(0x66000000), CircleShape)) { Icon(Icons.Filled.Close, "閉じる", tint = Color.White) }
+        IconButton(vm::pop, Modifier.statusBarsPadding().padding(Space.s2).background(Color(0x66000000), CircleShape)) { Icon(Icons.Filled.Close, "閉じる", tint = Color.White) }
         val m = v.media.getOrNull(pager.currentPage)
-        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(Space.s4)) {
             if (v.media.size > 1) Text("${pager.currentPage + 1} / ${v.media.size}", color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             if (!m?.description.isNullOrBlank()) Text(m?.description.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp).background(Color(0x88000000), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(8.dp))
+                modifier = Modifier.padding(top = Space.s2).background(Color(0x88000000), androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(Space.s2))
         }
     }
 }

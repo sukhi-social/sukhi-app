@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.onClick
 import social.sukhi.shell.data.*
 
+/** A face's size in lists: posts, notifications and rooms line their words up after it. */
+val AvatarSize = 40.dp
+
 @Composable
 fun Avatar(url: String, size: Int = 40, onClick: (() -> Unit)? = null) {
     AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop,
@@ -93,7 +96,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
             .padding(start = Space.s4, end = Space.s3, top = Space.s3, bottom = Space.s1),
     ) {
         if (boosted) {
-            Row(Modifier.padding(start = 52.dp, bottom = Space.s1).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = AvatarSize + Space.s3, bottom = Space.s1).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Repeat, null, tint = Muted, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(Space.s1))
                 EmojiText("${s0.account.name} がブースト", s0.account.emojis, lang = UI_LANG, color = Muted, fontSize = 12.sp)
@@ -101,7 +104,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
         }
         Row {
             Box(Modifier.clearAndSetSemantics {}) { Avatar(s.account.avatar) { vm.openProfile(s.account) } }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(Space.s3))
             Column(Modifier.weight(1f)) {
                 // who on the first line, the @handle and when on the second (ひなた's ask): the name
                 // gets the whole width, and a long handle no longer squeezes it
@@ -125,16 +128,16 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                 // an article shows its title and opening; the whole of it opens here, not in the browser
                 if (s.article) TextButton(onClick = { vm.openArticle(s.id) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.clearAndSetSemantics {}) {
                     Icon(Icons.Outlined.Article, null, tint = Accent, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(Space.s2))
                     Text("記事を読む", color = Accent)
                 }
                 Media(s, vm)
                 s.poll?.let { Poll(s, it, vm) }
                 s.card?.takeIf { s.media_attachments.isEmpty() && it.url.isNotBlank() }?.let { c ->
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Space.s2))
                     OutlinedCard(onClick = { c.article_id?.let(vm::openArticle) ?: onLink(c.url) }, shape = RoundedCornerShape(Radius.card), border = BorderStroke(1.dp, Line), colors = CardDefaults.outlinedCardColors(containerColor = Sheet)) {
                         c.image?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(140.dp)) }
-                        Column(Modifier.padding(12.dp)) {
+                        Column(Modifier.padding(Space.s3)) {
                             Words(c.provider_name.ifBlank { c.url }, lang = "en", color = Muted, fontSize = 12.sp, maxLines = 1)
                             Words(c.title, fontWeight = FontWeight.SemiBold, maxLines = 2)
                             if (c.description.isNotBlank()) Words(c.description, color = Muted, fontSize = 13.sp, maxLines = 2)
@@ -287,7 +290,7 @@ private fun Translate(s: Status, vm: AppViewModel, onLink: (String) -> Unit, ope
             }
             TextButton(onClick = { vm.translate(s) }, enabled = !loading, contentPadding = PaddingValues(0.dp)) {
                 Icon(Icons.Outlined.Translate, null, tint = Accent, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(Space.s2))
                 Text(if (loading) "訳しています…" else if (offer == TranslateOffer.Learn) "訳をひらく" else "訳を見る", color = Accent)
             }
         }
@@ -321,7 +324,7 @@ private fun Media(s: Status, vm: AppViewModel) {
     val media = s.media_attachments
     if (media.isEmpty()) return
     var shown by remember(s.id) { mutableStateOf(!s.sensitive) }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.s2))
     if (!shown) {
         Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(Radius.sm)).background(FillActive).clickable(onClickLabel = "見る") { shown = true }, Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -335,7 +338,7 @@ private fun Media(s: Status, vm: AppViewModel) {
     val audio = media.filter { it.type == "audio" }
     val visual = media.filter { it.type != "audio" }.take(4)
     visual.chunked(2).forEachIndexed { row, items ->
-        Row(Modifier.fillMaxWidth().padding(top = if (row > 0) 4.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = if (row > 0) Space.s1 else 0.dp), horizontalArrangement = Arrangement.spacedBy(Space.s1)) {
             items.forEachIndexed { i, m ->
                 val open = { vm.push(social.sukhi.shell.Screen.Viewer(media, media.indexOf(m).coerceAtLeast(0))) }
                 val kind = when (m.type) { "video" -> "動画"; "gifv" -> "GIF"; else -> "画像" }
@@ -352,7 +355,7 @@ private fun Media(s: Status, vm: AppViewModel) {
                         Icon(Icons.Filled.PlayArrow, "再生", tint = Color.White)
                     }
                     if (!m.description.isNullOrBlank()) Text("ALT", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                        modifier = Modifier.align(Alignment.BottomStart).padding(Space.s2).background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = Space.s1, vertical = 2.dp))
                 }
             }
             if (items.size == 1 && visual.size > 1) Spacer(Modifier.weight(1f))
@@ -360,7 +363,7 @@ private fun Media(s: Status, vm: AppViewModel) {
     }
     audio.forEach { m ->
         Row(Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft).clickable { vm.push(social.sukhi.shell.Screen.Viewer(media, media.indexOf(m))) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.PlayArrow, null, tint = Accent); Spacer(Modifier.width(8.dp)); Text(m.description?.takeIf { it.isNotBlank() } ?: "音声", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Filled.PlayArrow, null, tint = Accent); Spacer(Modifier.width(Space.s2)); Text(m.description?.takeIf { it.isNotBlank() } ?: "音声", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -370,13 +373,13 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
     val closed = poll.expired || poll.voted
     var picked by remember(poll.id) { mutableStateOf(setOf<Int>()) }
     val total = poll.options.sumOf { it.votes_count ?: 0 }.coerceAtLeast(1)
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(Space.s2))
     poll.options.forEachIndexed { i, o ->
         if (closed) {
             val n = o.votes_count ?: 0
             Box(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(Radius.sm)).background(FillSoft)) {
                 Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxWidth(n / total.toFloat()).fillMaxHeight().background(if (i in poll.own_votes) Chip else FillActive)) }
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = Space.s3, vertical = Space.s2), verticalAlignment = Alignment.CenterVertically) {
                     if (i in poll.own_votes) { Icon(Icons.Filled.Check, null, tint = Accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
                     Words(o.title, Modifier.weight(1f), lang = s.language); Text("${n * 100 / total}%", color = Muted)
                 }
@@ -384,9 +387,9 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
         } else {
             val on = i in picked
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = TapMin).clip(RoundedCornerShape(Radius.sm)).background(if (on) Chip else FillSoft)
-                .clickable { picked = if (poll.multiple) (if (on) picked - i else picked + i) else setOf(i) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                .clickable { picked = if (poll.multiple) (if (on) picked - i else picked + i) else setOf(i) }.padding(horizontal = Space.s3, vertical = Space.s3), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.Circle, null, tint = if (on) Accent else Muted, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp)); Words(o.title, lang = s.language)
+                Spacer(Modifier.width(Space.s2)); Words(o.title, lang = s.language)
             }
         }
     }

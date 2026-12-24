@@ -104,31 +104,31 @@ private fun MfmBlock(n: MfmNode, post: MfmPost, style: TextStyle, align: TextAli
     val c = SukhiTheme.colors
     val mono = style.copy(fontFamily = FontFamily.Monospace, fontSize = style.fontSize * 0.9f, lineHeight = 1.5.em)
     when (n) {
-        is MfmNode.Quote -> Row(Modifier.padding(vertical = 4.dp).height(IntrinsicSize.Min)) {
+        is MfmNode.Quote -> Row(Modifier.padding(vertical = Space.s1).height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(c.borderStrong))
-            Column(Modifier.padding(start = 10.dp)) { MfmBlocks(n.children, post, style.copy(color = c.textMuted), align, lang) }
+            Column(Modifier.padding(start = Space.s3)) { MfmBlocks(n.children, post, style.copy(color = c.textMuted), align, lang) }
         }
         is MfmNode.Center -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             MfmBlocks(n.children, post, style, TextAlign.Center, lang)
         }
-        is MfmNode.CodeBlock -> Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).background(c.fillSoft)
-            .horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        is MfmNode.CodeBlock -> Box(Modifier.padding(vertical = Space.s1).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).background(c.fillSoft)
+            .horizontalScroll(rememberScrollState()).padding(Space.s3)) {
             Text(n.code, style = mono, softWrap = false)
         }
         // no TeX engine here: the formula is shown as written, set apart like the web's
-        is MfmNode.MathBlock -> Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).background(c.fillSoft)
-            .horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp), Alignment.Center) {
+        is MfmNode.MathBlock -> Box(Modifier.padding(vertical = Space.s1).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).background(c.fillSoft)
+            .horizontalScroll(rememberScrollState()).padding(Space.s3), Alignment.Center) {
             Text(n.formula, style = mono.copy(fontStyle = FontStyle.Italic), softWrap = false)
         }
         is MfmNode.Search -> Row(
-            Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).border(1.dp, c.border, RoundedCornerShape(Radius.sm))
+            Modifier.padding(vertical = Space.s1).fillMaxWidth().clip(RoundedCornerShape(Radius.sm)).border(1.dp, c.border, RoundedCornerShape(Radius.sm))
                 .clickable(role = Role.Button, onClickLabel = "さがす") { post.vm.searchFor = n.query; post.vm.push(Screen.Search) }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = Space.s3, vertical = Space.s2),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(n.query, style = style, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Outlined.Search, null, tint = c.accentStrong, modifier = Modifier.padding(start = 8.dp).size(18.dp))
-            Text("検索", color = c.accentStrong, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 4.dp))
+            Icon(Icons.Outlined.Search, null, tint = c.accentStrong, modifier = Modifier.padding(start = Space.s2).size(18.dp))
+            Text("検索", color = c.accentStrong, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = Space.s1))
         }
         else -> {}
     }

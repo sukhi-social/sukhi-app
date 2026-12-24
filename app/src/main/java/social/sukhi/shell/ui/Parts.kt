@@ -242,7 +242,7 @@ fun SukhiNavBar(items: List<NavItem>, selected: Int?, onSelect: (Int) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(it.icon, null, tint = tint, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(Space.s1))
                     Text(if (it.count > 0) "${it.label} ${minOf(it.count, 99)}" else it.label, color = tint, style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (on || it.count > 0) FontWeight.Bold else FontWeight.Medium, maxLines = if (bigText) 2 else 1, overflow = TextOverflow.Ellipsis,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
