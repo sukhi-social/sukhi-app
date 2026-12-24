@@ -23,21 +23,24 @@ import social.sukhi.shell.data.textLang
  * language's letters and spacing, as [textLang] reads it.
  */
 
-private val types = HashMap<String, Typography>()
+private val types = HashMap<Pair<String, Boolean>, Typography>()
 
-/** The type sizes and spacing for text in [lang] (see [sukhiTypography]). */
-fun typeIn(lang: String): Typography = synchronized(types) { types.getOrPut(lang) { sukhiTypography(familyFor(lang), lang) } }
+/** The type sizes and spacing for text in [lang] (see [sukhiTypography]); [page]: an article, read whole. */
+fun typeIn(lang: String, page: Boolean = false): Typography =
+    synchronized(types) { types.getOrPut(lang to page) { sukhiTypography(familyFor(lang, page), lang, page) } }
 
 /**
  * Text in [lang] with the other scripts in it set in their own letters. One Compose FontFamily
  * doesn't fall back letter by letter, and what it lacks would come from the system font.
  * Latin inside Japanese stays in the Japanese face, whose Latin is drawn to go with it.
- * Where the text already chose a font (code), it is left alone.
+ * Where the text already chose a font (code), it is left alone. In Korean text the spaces between
+ * words are set a little wider, but not the ones inside a run of Latin.
  */
-fun AnnotatedString.inScripts(lang: String): AnnotatedString {
+fun AnnotatedString.inScripts(lang: String, page: Boolean = false): AnnotatedString {
     val base = when (lang) { "ja", "zh" -> Script.Japanese; "ko" -> Script.Hangul; else -> Script.Other }
     val runs = scriptRuns(text).filter { it.script != base && !(it.script == Script.Other && base == Script.Japanese) }
-    if (runs.isEmpty()) return this
+    val gaps = if (base == Script.Hangul) text.indices.filter { i -> text[i] == ' ' && runs.none { i in it.start until it.end } } else emptyList()
+    if (runs.isEmpty() && gaps.isEmpty()) return this
     val chosen = spanStyles.filter { it.item.fontFamily != null }
     val src = this
     return buildAnnotatedString {
@@ -46,23 +49,25 @@ fun AnnotatedString.inScripts(lang: String): AnnotatedString {
             if (chosen.any { it.start < r.end && r.start < it.end }) continue
             val style = when (r.script) {
                 Script.Japanese -> SpanStyle(fontFamily = familyFor("ja"), letterSpacing = trackingFor("zh"))
-                Script.Hangul -> SpanStyle(fontFamily = familyFor("ko"), letterSpacing = trackingFor("ko"))
-                Script.Other -> SpanStyle(fontFamily = familyFor("en"))
+                Script.Hangul -> SpanStyle(fontFamily = familyFor("ko", page), letterSpacing = trackingFor("ko", page))
+                Script.Other -> SpanStyle(fontFamily = familyFor("en"), letterSpacing = trackingFor("en"))
             }
             addStyle(style, r.start, r.end)
         }
+        for (i in gaps) if (chosen.none { i in it.start until it.end }) addStyle(SpanStyle(letterSpacing = KoreanWordGap), i, i + 1)
     }
 }
 
-/** A plain piece of what someone wrote: a handle, a poll choice, a link's title. [role] picks its size. */
+/** A plain piece of what someone wrote: a handle, a poll choice, a link's title. [role] picks its size; [page]: part of an article. */
 @Composable
 fun Words(
     text: String, modifier: Modifier = Modifier, lang: String? = null, role: Typography.() -> TextStyle = { bodyLarge },
     color: Color = Color.Unspecified, fontSize: TextUnit = TextUnit.Unspecified, fontWeight: FontWeight? = null, maxLines: Int = Int.MAX_VALUE,
+    page: Boolean = false,
 ) {
     val l = remember(text, lang) { textLang(lang, text) }
-    val t = remember(text, l) { AnnotatedString(text).inScripts(l) }
-    Text(t, modifier, style = typeIn(l).role().sized(fontSize), color = color, fontWeight = fontWeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    val t = remember(text, l, page) { AnnotatedString(text).inScripts(l, page) }
+    Text(t, modifier, style = typeIn(l, page).role().sized(fontSize), color = color, fontWeight = fontWeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 /**
