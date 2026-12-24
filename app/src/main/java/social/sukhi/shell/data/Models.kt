@@ -115,6 +115,8 @@ data class Card(
     val description: String = "",
     val image: String? = null,
     val provider_name: String = "",
+    /** Hackers' Pub: the link is one of its articles, readable in the app (its post's id). */
+    val article_id: String? = null,
 )
 
 @Serializable
@@ -153,7 +155,41 @@ data class Status(
     val delivery_progress: DeliveryProgress? = null,
     /** Sukhi extension (Pleroma's shape): emoji reactions other than the ⭐ favourite. */
     val reactions: List<Reaction> = emptyList(),
+    /**
+     * The same post in other languages (Hackers' Pub, and ActivityStreams' contentMap). Empty for a
+     * post written in one; [content] is the version shown first.
+     */
+    val variants: List<ContentVariant> = emptyList(),
+    /** Hackers' Pub: the post is an article; [content] is its title and opening, the rest is read in the app. */
+    val article: Boolean = false,
+) {
+    /** This post as written in [lang] (a variant's tag), or as it is when there is no such version. */
+    fun inLanguage(lang: String?): Status {
+        val v = variants.firstOrNull { it.language == lang } ?: return this
+        return copy(content = v.content, spoiler_text = v.summary ?: spoiler_text, language = v.language ?: language)
+    }
+}
+
+/**
+ * One language version of a post. [translation]: how it was made, when it is known to be a
+ * translation (HUMAN, MACHINE, MACHINE_REVIEWED or UNKNOWN), else null. [stale]: the original
+ * changed after this translation was last looked at.
+ */
+@Serializable
+data class ContentVariant(
+    val language: String? = null,
+    val content: String = "",
+    val summary: String? = null,
+    val isDefault: Boolean = false,
+    val translation: String? = null,
+    val byAuthor: Boolean = false,
+    val stale: Boolean = false,
+    /** An article's title in this language. */
+    val title: String? = null,
 )
+
+/** An article to read whole: its post (for the author, the counts and the thread) and each language version. */
+class ArticleDoc(val post: Status, val title: String, val content: String, val language: String?, val versions: List<ContentVariant>)
 
 /** The same trip as a small timeline: stage received → signing → queued → sending → done; percent (steps of 10) only while sending. */
 @Serializable

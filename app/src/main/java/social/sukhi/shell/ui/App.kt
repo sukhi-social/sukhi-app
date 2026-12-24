@@ -119,6 +119,7 @@ fun SukhiApp(vm: AppViewModel, openUrl: (String) -> Unit) {
                 Screen.Settings -> SettingsScreen(vm, openUrl, askNotify)
                 Screen.Muted -> MutedScreen(vm)
                 is Screen.Viewer -> {}
+                is Screen.Article -> ArticleScreen(vm, top, openUrl)
                 null -> when (tab) {
                     Tab.Today -> TodayScreen(vm, openUrl, go = { tab = it })
                     Tab.Home -> HomeScreen(vm, openUrl)
