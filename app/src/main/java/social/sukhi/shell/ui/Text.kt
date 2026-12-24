@@ -45,11 +45,16 @@ import social.sukhi.shell.data.Emoji
 import social.sukhi.shell.data.textLang
 
 /** Post HTML to plain text, keeping line and paragraph breaks. */
-fun htmlToText(html: String): String = toSpanned(html).toString().trim()
+fun htmlToText(html: String): String = toSpanned(html).toString().replace(PARAGRAPH, '\n').trim()
+
+private val paragraphStart = Regex("""<p(\s[^>]*)?>""", RegexOption.IGNORE_CASE)
 
 private fun toSpanned(html: String) =
     HtmlCompat.fromHtml(
         html.replace(Regex("<br\\s*/?>"), "\n").replace("</p>", "\n\n").replace(Regex("\\s*\n\\s*\n\\s*\n+"), "\n\n")
+            // each paragraph after the first is marked, to leave an empty line before it as the web does
+            // (the parser itself gives only a line break between paragraphs)
+            .replace(paragraphStart) { if (it.range.first == 0) it.value else it.value + PARAGRAPH }
             // a mention's display name after its handle (Hackers' Pub): marked, to draw it quieter, with a space before it
             .replace(Regex("""<span class="name">(.*?)</span>""")) { " $NAME_OPEN${it.groupValues[1]}$NAME_CLOSE" },
         HtmlCompat.FROM_HTML_MODE_COMPACT,
@@ -58,6 +63,7 @@ private fun toSpanned(html: String) =
 /** Marks (private use) around a mention's display name, taken out again before drawing. */
 private const val NAME_OPEN = '\uE000'
 private const val NAME_CLOSE = '\uE001'
+private const val PARAGRAPH = '\uE002'
 
 /** Rough length of a post for deciding whether to fold it. */
 fun isLong(text: String): Boolean = text.length + text.count { it == '\n' } * 30 > 220
@@ -87,6 +93,7 @@ fun buildRich(
     linkColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     images: Map<Int, String> = emptyMap(), quiet: List<IntRange> = emptyList(),
     quietColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    styles: List<Pair<IntRange, SpanStyle>> = emptyList(),
     onLink: (String) -> Unit,
 ): Rich {
     val byCode = emojis.associateBy { it.shortcode }
@@ -99,7 +106,10 @@ fun buildRich(
         var open = false
         var openEnd = 0
         var i = 0
+        // where each character of [plain] landed (a dropped U+FFFC moves the rest back by one)
+        val pos = IntArray(plain.length + 1)
         while (i < plain.length) {
+            pos[i] = length
             if (open && i >= openEnd) { pop(); open = false }
             while (!open && li < sorted.size && sorted[li].first < i) li++
             if (!open && li < sorted.size && sorted[li].first == i) {
@@ -117,6 +127,7 @@ fun buildRich(
                     }
                 }
                 appendInlineContent(code, m.value)
+                for (k in i..m.range.last) pos[k] = pos[i] + (k - i)
                 i = m.range.last + 1
             } else if (img != null) {
                 val face = inLink(i)
@@ -135,7 +146,10 @@ fun buildRich(
             else { append(plain[i]); i++ }
         }
         if (open) pop()
-        quiet.forEach { r -> if (r.first < length) addStyle(SpanStyle(color = quietColor, fontWeight = FontWeight.Normal), r.first, minOf(r.last + 1, length)) }
+        pos[plain.length] = length
+        fun span(r: IntRange) = pos[r.first.coerceIn(0, plain.length)] until pos[(r.last + 1).coerceIn(0, plain.length)]
+        styles.forEach { (r, st) -> span(r).let { if (!it.isEmpty()) addStyle(st, it.first, it.last + 1) } }
+        quiet.forEach { r -> span(r).let { if (!it.isEmpty()) addStyle(SpanStyle(color = quietColor, fontWeight = FontWeight.Normal), it.first, it.last + 1) } }
     }
     return Rich(text, used)
 }
@@ -159,6 +173,7 @@ fun richFromHtml(html: String, emojis: List<Emoji>, linkColor: androidx.compose.
         when (ch) {
             NAME_OPEN -> from = plain.length
             NAME_CLOSE -> { if (from >= 0 && plain.length > from) quiet += from until plain.length; from = -1 }
+            PARAGRAPH -> if (plain.isNotEmpty() && !plain.endsWith("\n\n")) plain.append('\n')
             else -> { pics[i]?.let { images[plain.length] = it }; plain.append(ch) }
         }
     }
@@ -167,7 +182,18 @@ fun richFromHtml(html: String, emojis: List<Emoji>, linkColor: androidx.compose.
         val s0 = sp.getSpanStart(u); val e0 = minOf(sp.getSpanEnd(u), raw.length)
         if (s0 in 0 until e0) Triple(at[s0], at[e0], u.url) else null
     }
-    return buildRich(plain.toString(), emojis, links, linkColor, images, quiet, quietColor, onLink)
+    // bold and italic, as the HTML has them (an article's title in a post, a <b> or <em> in one)
+    val styles = sp.getSpans(0, sp.length, android.text.style.StyleSpan::class.java).mapNotNull { st ->
+        val s0 = sp.getSpanStart(st); val e0 = minOf(sp.getSpanEnd(st), raw.length)
+        val style = when (st.style) {
+            android.graphics.Typeface.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+            android.graphics.Typeface.ITALIC -> SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            android.graphics.Typeface.BOLD_ITALIC -> SpanStyle(fontWeight = FontWeight.Bold, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+            else -> null
+        }
+        if (style != null && s0 in 0 until e0) (at[s0] until at[e0]) to style else null
+    }
+    return buildRich(plain.toString(), emojis, links, linkColor, images, quiet, quietColor, styles, onLink)
 }
 
 /** A line of text (a name, say) that may contain custom emoji, set in its own language ([lang] if it says one). */
@@ -177,7 +203,7 @@ fun EmojiText(text: String, emojis: List<Emoji>, modifier: Modifier = Modifier, 
     val r = remember(text, emojis) { buildRich(text, emojis, emptyList()) {} }
     val l = remember(text, lang) { textLang(lang, text) }
     val t = remember(r, l) { r.text.inScripts(l) }
-    Text(t, inlineContent = r.inline, style = typeIn(l).bodyLarge, modifier = modifier, fontWeight = fontWeight, color = color, fontSize = fontSize, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    Text(t, inlineContent = r.inline, style = typeIn(l).bodyLarge.sized(fontSize), modifier = modifier, fontWeight = fontWeight, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 

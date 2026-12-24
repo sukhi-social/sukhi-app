@@ -13,6 +13,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import social.sukhi.shell.data.Script
 import social.sukhi.shell.data.scriptRuns
 import social.sukhi.shell.data.textLang
@@ -61,7 +62,17 @@ fun Words(
 ) {
     val l = remember(text, lang) { textLang(lang, text) }
     val t = remember(text, l) { AnnotatedString(text).inScripts(l) }
-    Text(t, modifier, style = typeIn(l).role(), color = color, fontSize = fontSize, fontWeight = fontWeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    Text(t, modifier, style = typeIn(l).role().sized(fontSize), color = color, fontWeight = fontWeight, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+/**
+ * The style at another size, its line height scaled with it. A bare fontSize on Text keeps the
+ * role's line height (it is in sp), so small words sat far apart, as in a link card's description.
+ */
+fun TextStyle.sized(size: TextUnit): TextStyle = when {
+    size == TextUnit.Unspecified -> this
+    lineHeight.isSp && fontSize.isSp && size.isSp -> copy(fontSize = size, lineHeight = (lineHeight.value * size.value / fontSize.value).sp)
+    else -> copy(fontSize = size)
 }
 
 /** "@name@server": always Latin letters. */
