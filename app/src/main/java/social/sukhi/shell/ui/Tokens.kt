@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -132,14 +133,30 @@ val Danger: Color @Composable @ReadOnlyComposable get() = SukhiTheme.colors.dang
 val FillSoft: Color @Composable @ReadOnlyComposable get() = SukhiTheme.colors.fillSoft
 val FillActive: Color @Composable @ReadOnlyComposable get() = SukhiTheme.colors.fillActive
 
+/** Space between letters, by the language of the text: Japanese a little open, Korean a little tight. */
+fun trackingFor(lang: String): TextUnit = when (lang) { "ja" -> 0.075.em; "ko" -> (-0.02).em; else -> 0.em }
+
 /**
- * Type, as web-next: one size step per role, line height 1.6, and the per-language spacing
- * (Japanese a little open, Korean a little tight).
+ * Languages that want more room between lines than Latin does: Japanese, Chinese and Korean letters
+ * fill their square, and Thai, the Indic scripts and Arabic carry marks above and below.
+ */
+private val roomy = setOf("ja", "zh", "ko", "th", "lo", "km", "my", "hi", "mr", "ne", "bn", "ta", "te", "ar", "fa", "ur", "he")
+
+/**
+ * Type, as web-next: one size step per role, line height 1.6, and the spacing of the text's
+ * language. Latin letters are smaller in their line, so theirs sit a little closer.
  */
 fun sukhiTypography(family: FontFamily = FontFamily.Default, lang: String = "ja"): Typography {
-    val tracking = when (lang) { "ja" -> 0.075.em; "ko" -> (-0.02).em; else -> 0.em }
-    fun s(size: Float, weight: FontWeight = FontWeight.Normal, leading: Float = 1.6f) =
-        TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = (size * leading).sp, fontWeight = weight, letterSpacing = tracking)
+    val tracking = trackingFor(lang)
+    fun s(size: Float, weight: FontWeight = FontWeight.Normal, leading: Float = 1.6f): TextStyle {
+        val l = when {
+            lang in roomy -> leading
+            leading < 1.6f -> minOf(leading, 1.3f)
+            size > 14f -> 1.55f
+            else -> 1.5f
+        }
+        return TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = (size * l).sp, fontWeight = weight, letterSpacing = tracking)
+    }
     return Typography(
         displaySmall = s(34f, FontWeight.Bold, 1.3f),   // --text-2xl
         headlineMedium = s(28f, FontWeight.Bold, 1.35f),
@@ -155,6 +172,10 @@ fun sukhiTypography(family: FontFamily = FontFamily.Default, lang: String = "ja"
         labelSmall = s(11f, FontWeight.Medium, 1.3f),   // the bottom bar
     )
 }
+
+/** An article's paragraphs, read at length: Latin a step larger with closer lines, the others airier. */
+fun Typography.article(lang: String): TextStyle =
+    if (lang in roomy) bodyLarge.copy(lineHeight = 1.75.em) else bodyLarge.copy(fontSize = 18.sp, lineHeight = 1.65.em)
 
 val SukhiShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import coil.compose.AsyncImage
 import social.sukhi.shell.data.Emoji
+import social.sukhi.shell.data.textLang
 
 /*
  * An article's HTML, read as a page rather than a post: one block at a time (paragraphs,
@@ -154,6 +155,10 @@ private fun listItems(inner: String, ordered: Boolean, depth: Int = 0): List<Ite
 @Composable
 fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (String) -> Unit, nested: Int = 0) {
     val list = remember(html) { blocks(html) }
+    // a quote inside can be in another language than what quotes it
+    val l = remember(html, lang) { textLang(lang, htmlToText(html)) }
+    val type = typeIn(l)
+    val reading = type.article(l)
     val link = Accent
     val quiet = Muted
     Column(verticalArrangement = Arrangement.spacedBy(Space.s3)) {
@@ -161,34 +166,34 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
         list.forEach { b ->
             when (b.tag) {
                 "p" -> {
-                    val indent = paragraphIndent(lang, prevParagraph)
+                    val indent = paragraphIndent(l, prevParagraph)
                     val r = remember(b.html, emojis, link, quiet) { richFromHtml(b.html, emojis, link, quiet, onLink) }
                     // the indent is a paragraph style, so it holds for the first line of each paragraph in the block
-                    val styled = remember(r, indent) {
+                    val styled = remember(r, indent, l) {
                         buildAnnotatedString {
                             withStyleParagraph(indent) { append(r.text) }
-                        }
+                        }.inScripts(l)
                     }
-                    Text(styled, inlineContent = r.inline, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.75.em))
+                    Text(styled, inlineContent = r.inline, style = reading)
                     prevParagraph = true
                 }
                 "h1", "h2", "h3", "h4", "h5", "h6" -> {
                     val r = remember(b.html, emojis, link, quiet) { richFromHtml(b.html, emojis, link, quiet, onLink) }
-                    val style = when (b.tag) { "h1", "h2" -> MaterialTheme.typography.titleLarge; "h3" -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.titleSmall }
-                    Text(r.text, inlineContent = r.inline, style = style, fontWeight = FontWeight.Bold,
+                    val style = when (b.tag) { "h1", "h2" -> type.titleLarge; "h3" -> type.titleMedium; else -> type.titleSmall }
+                    Text(remember(r, l) { r.text.inScripts(l) }, inlineContent = r.inline, style = style, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = Space.s3).semantics { heading() })
                     prevParagraph = false
                 }
                 "ul", "ol" -> {
                     val items = remember(b.html) { listItems(b.html, b.tag == "ol") }
                     // each step in is as wide as the indent of an English paragraph: it grows with the text size
-                    val step = with(LocalDensity.current) { (MaterialTheme.typography.bodyLarge.fontSize * 1.5f).toDp() }
+                    val step = with(LocalDensity.current) { (reading.fontSize * 1.5f).toDp() }
                     Column(verticalArrangement = Arrangement.spacedBy(Space.s1)) {
                         items.forEach { it ->
                             val r = remember(it.html, emojis, link, quiet) { richFromHtml(it.html, emojis, link, quiet, onLink) }
                             Row(Modifier.padding(start = step * it.depth)) {
-                                Text(it.marker, color = Muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.widthIn(min = step))
-                                Text(r.text, inlineContent = r.inline, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.6.em), modifier = Modifier.weight(1f))
+                                Text(it.marker, color = Muted, style = reading.copy(lineHeight = 1.6.em), modifier = Modifier.widthIn(min = step))
+                                Text(remember(r, l) { r.text.inScripts(l) }, inlineContent = r.inline, style = reading.copy(lineHeight = 1.6.em), modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -205,7 +210,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
                                 if (nested < 4) ArticleBody(b.html, lang, emojis, onLink, nested + 1)
                                 else {
                                     val r = remember(b.html, emojis, link, quiet) { richFromHtml(b.html, emojis, link, quiet, onLink) }
-                                    Text(r.text, inlineContent = r.inline, style = MaterialTheme.typography.bodyLarge)
+                                    Text(remember(r, l) { r.text.inScripts(l) }, inlineContent = r.inline, style = reading)
                                 }
                             }
                         }
@@ -226,7 +231,7 @@ fun ArticleBody(html: String, lang: String?, emojis: List<Emoji>, onLink: (Strin
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.sm)))
                     }
                     Regex("""<figcaption\b[^>]*>([\s\S]*?)</figcaption>""").find(b.html)?.let {
-                        Text(htmlToText(it.groupValues[1]), color = Muted, style = MaterialTheme.typography.bodySmall)
+                        Words(htmlToText(it.groupValues[1]), lang = l, role = { bodySmall }, color = Muted)
                     }
                     prevParagraph = false
                 }

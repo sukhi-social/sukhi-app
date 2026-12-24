@@ -311,7 +311,7 @@ private fun AccountSwitcher(vm: AppViewModel, openUrl: (String) -> Unit, close: 
                     Spacer(Modifier.width(Space.s3))
                     Column(Modifier.weight(1f)) {
                         EmojiText(a.name.ifBlank { a.acct }, a.emojis, fontWeight = FontWeight.Bold)
-                        Text(if (servers > 1) a.handle else "@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Handle(if (servers > 1) a.handle else a.acct)
                     }
                     if (on) Icon(Icons.Filled.Check, "いまのアカウント", tint = Accent)
                 }
@@ -332,7 +332,7 @@ private fun RoomRow(c: Conversation, vm: AppViewModel, click: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             EmojiText(other?.name ?: "(だれか)", other?.emojis.orEmpty(), fontWeight = if (c.unread) FontWeight.Bold else FontWeight.Normal)
-            Text(c.last_status?.let { htmlToText(it.content) }.orEmpty(), color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Words(c.last_status?.let { htmlToText(it.content) }.orEmpty(), lang = c.last_status?.language, role = { bodyMedium }, color = Muted, maxLines = 1)
         }
         if (c.unread) Box(Modifier.size(10.dp).background(SukhiTheme.colors.accent, CircleShape))
     }
@@ -366,7 +366,7 @@ private fun NotificationRow(n: Notification, unread: Boolean, vm: AppViewModel) 
             val who = vm.withEmojis(n.account)
             EmojiText(who.name, who.emojis, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Text(what, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
-            n.status?.let { Text(htmlToText(it.content), color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
+            n.status?.let { Words(htmlToText(it.content), Modifier.padding(top = 2.dp), lang = it.language, role = { bodyMedium }, color = Muted, maxLines = 3) }
             Text(ago(n.created_at), color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
             if (n.type == "follow_request") Row(Modifier.padding(top = Space.s2), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
                 PrimaryButton("許可", { vm.answerFollowRequest(n, true) })
@@ -527,12 +527,12 @@ private fun ServerCard(i: ServerInfo) {
             else StarMark(48.dp, FillSoft, Muted)
             Spacer(Modifier.width(Space.s3))
             Column(Modifier.weight(1f)) {
-                Text(i.title.ifBlank { i.domain }, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(i.domain, color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Words(i.title.ifBlank { i.domain }, fontWeight = FontWeight.Bold, maxLines = 2)
+                Words(i.domain, lang = "en", role = { bodyMedium }, color = Muted)
             }
         }
         val about = htmlToText(i.description)
-        if (about.isNotBlank()) Text(about, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = Space.s2))
+        if (about.isNotBlank()) Words(about, Modifier.padding(top = Space.s2), role = { bodyMedium }, color = Muted, maxLines = 3)
         i.activeMonth?.takeIf { it > 0 }?.let { Text("この30日で $it 人", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Space.s1)) }
         // not sukhi: say once what won't be there, so its absence later isn't a surprise
         if (i.kind == MISSKEY) Text("Misskey 系のサーバーです。リアクションも MFM もそのまま使えます。投稿の編集と、ふたりの部屋はありません。", style = MaterialTheme.typography.bodySmall,

@@ -144,8 +144,8 @@ fun Composer(vm: AppViewModel, c: Compose, close: () -> Unit) {
                     draftKey?.let(vm::dropDraft)
                 }) { Text("下書きを捨てる", color = Danger, fontSize = 13.sp) }
             }
-            if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true, placeholder = { Text("注意書き(CW)") }, shape = field, colors = fc)
-            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 130.dp), placeholder = { Text("いまどうしてる？") }, shape = field, colors = fc)
+            if (cwOn) OutlinedTextField(cw, { cw = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), textStyle = typeIn(textLang(null, cw)).bodyLarge, singleLine = true, placeholder = { Text("注意書き(CW)") }, shape = field, colors = fc)
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 130.dp), textStyle = typeIn(textLang(null, text)).bodyLarge, placeholder = { Text("いまどうしてる？") }, shape = field, colors = fc)
 
             if (attach.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(attach) { a ->

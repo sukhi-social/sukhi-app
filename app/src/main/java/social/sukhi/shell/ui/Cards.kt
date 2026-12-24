@@ -58,11 +58,13 @@ fun linkHandler(s: Status, vm: AppViewModel, openUrl: (String) -> Unit): (String
 private val profileRe = Regex("""^https://([^/]+)/@([A-Za-z0-9_.-]+)(@[^/?#]+)?/?$""")
 
 @Composable
-fun RichBody(html: String, emojis: List<Emoji>, onLink: (String) -> Unit, maxLines: Int = Int.MAX_VALUE, modifier: Modifier = Modifier) {
+fun RichBody(html: String, emojis: List<Emoji>, onLink: (String) -> Unit, maxLines: Int = Int.MAX_VALUE, modifier: Modifier = Modifier, lang: String? = null) {
     val link = Accent
     val quiet = Muted
     val r = remember(html, emojis, link, quiet) { richFromHtml(html, emojis, link, quiet, onLink) }
-    Text(r.text, inlineContent = r.inline, style = MaterialTheme.typography.bodyLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
+    val l = remember(r, lang) { textLang(lang, r.text.text) }
+    val t = remember(r, l) { r.text.inScripts(l) }
+    Text(t, inlineContent = r.inline, style = typeIn(l).bodyLarge, maxLines = maxLines, overflow = TextOverflow.Ellipsis, modifier = modifier)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -94,7 +96,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
             Row(Modifier.padding(start = 52.dp, bottom = Space.s1).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Repeat, null, tint = Muted, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(Space.s1))
-                EmojiText("${s0.account.name} がブースト", s0.account.emojis, color = Muted, fontSize = 12.sp)
+                EmojiText("${s0.account.name} がブースト", s0.account.emojis, lang = UI_LANG, color = Muted, fontSize = 12.sp)
             }
         }
         Row {
@@ -108,7 +110,7 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     Column(Modifier.weight(1f).clickable { vm.openProfile(s.account) }) {
                         EmojiText(s.account.name, s.account.emojis, fontWeight = FontWeight.Bold, maxLines = if (bigText) 2 else 1)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("@${s.account.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Handle(s.account.acct, Modifier.weight(1f, fill = false))
                             visibilityIcon(s.visibility)?.let { Icon(it, null, tint = Muted, modifier = Modifier.padding(start = Space.s1).size(14.dp)) }
                             Text(time, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, modifier = Modifier.padding(start = Space.s2))
                         }
@@ -133,9 +135,9 @@ fun StatusCard(s0: Status, vm: AppViewModel, openUrl: (String) -> Unit, inThread
                     OutlinedCard(onClick = { c.article_id?.let(vm::openArticle) ?: onLink(c.url) }, shape = RoundedCornerShape(Radius.card), border = BorderStroke(1.dp, Line), colors = CardDefaults.outlinedCardColors(containerColor = Sheet)) {
                         c.image?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(140.dp)) }
                         Column(Modifier.padding(12.dp)) {
-                            Text(c.provider_name.ifBlank { c.url }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(c.title, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (c.description.isNotBlank()) Text(c.description, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Words(c.provider_name.ifBlank { c.url }, lang = "en", color = Muted, fontSize = 12.sp, maxLines = 1)
+                            Words(c.title, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                            if (c.description.isNotBlank()) Words(c.description, color = Muted, fontSize = 13.sp, maxLines = 2)
                         }
                     }
                 }
@@ -229,13 +231,13 @@ private fun Body(s: Status, vm: AppViewModel, expandedByDefault: Boolean, onLink
     var expanded by remember(s.id) { mutableStateOf(expandedByDefault) }
     val long = remember(s.content) { isLong(htmlToText(s.content)) }
     if (s.spoiler_text.isNotBlank()) {
-        EmojiText(s.spoiler_text, s.emojis, fontWeight = FontWeight.SemiBold, maxLines = 4)
+        EmojiText(s.spoiler_text, s.emojis, fontWeight = FontWeight.SemiBold, maxLines = 4, lang = s.language)
         TextButton(onClick = { setCw(!cw) }, contentPadding = PaddingValues(0.dp)) { Text(if (cw) "たたむ" else "ひらく", color = Accent) }
     }
     if (!cw) return
     // a Misskey-family post: its MFM source, drawn with every mark that stands still
     if (!s.mfm.isNullOrBlank()) MfmBody(remember(s, vm, onLink) { MfmPost(s, vm, onLink) }, collapsed = long && !expanded)
-    else RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE)
+    else RichBody(s.content, s.emojis, onLink, maxLines = if (long && !expanded) 7 else Int.MAX_VALUE, lang = s.language)
     if (long && !expanded) TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(0.dp)) { Text("続きを読む", color = Accent) }
 }
 
@@ -296,7 +298,7 @@ private fun Translate(s: Status, vm: AppViewModel, onLink: (String) -> Unit, ope
             val who = listOfNotNull(from?.let { "${it}から" }, t.t.provider).joinToString("・")
             Text("訳(機械翻訳)" + if (who.isNotEmpty()) "・$who" else "", color = Muted, style = MaterialTheme.typography.labelMedium)
             Spacer(Modifier.height(Space.s1))
-            if (t.t.spoiler_text.isNotBlank()) Text(t.t.spoiler_text, fontWeight = FontWeight.SemiBold)
+            if (t.t.spoiler_text.isNotBlank()) Words(t.t.spoiler_text, fontWeight = FontWeight.SemiBold)
             RichBody(t.t.content, s.emojis, onLink)
             TextButton(onClick = { vm.closeTranslation(s) }, contentPadding = PaddingValues(0.dp)) { Text("訳をとじる", color = Accent) }
         }
@@ -376,7 +378,7 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
                 Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxWidth(n / total.toFloat()).fillMaxHeight().background(if (i in poll.own_votes) Chip else FillActive)) }
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (i in poll.own_votes) { Icon(Icons.Filled.Check, null, tint = Accent, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)) }
-                    Text(o.title, Modifier.weight(1f)); Text("${n * 100 / total}%", color = Muted)
+                    Words(o.title, Modifier.weight(1f), lang = s.language); Text("${n * 100 / total}%", color = Muted)
                 }
             }
         } else {
@@ -384,7 +386,7 @@ private fun Poll(s: Status, poll: social.sukhi.shell.data.Poll, vm: AppViewModel
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).heightIn(min = TapMin).clip(RoundedCornerShape(Radius.sm)).background(if (on) Chip else FillSoft)
                 .clickable { picked = if (poll.multiple) (if (on) picked - i else picked + i) else setOf(i) }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (on) Icons.Filled.CheckCircle else Icons.Outlined.Circle, null, tint = if (on) Accent else Muted, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp)); Text(o.title)
+                Spacer(Modifier.width(8.dp)); Words(o.title, lang = s.language)
             }
         }
     }
