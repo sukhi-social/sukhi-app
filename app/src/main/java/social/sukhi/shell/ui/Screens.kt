@@ -174,14 +174,14 @@ fun ArticleScreen(vm: AppViewModel, at: Screen.Article, openUrl: (String) -> Uni
                 val body = v?.content ?: d.content
                 val onLink = remember(d.post) { linkHandler(d.post, vm, openUrl) }
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s4, vertical = Space.s3)) {
-                    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                    Words(title, Modifier.semantics { heading() }, lang = lang ?: d.language, role = { headlineSmall })
                     Spacer(Modifier.height(Space.s3))
                     Row(Modifier.fillMaxWidth().clickable { vm.openProfile(d.post.account) }, verticalAlignment = Alignment.CenterVertically) {
                         Avatar(d.post.account.avatar)
                         Spacer(Modifier.width(Space.s3))
                         Column(Modifier.weight(1f)) {
                             EmojiText(d.post.account.name, d.post.account.emojis, fontWeight = FontWeight.Bold, maxLines = 1)
-                            Text("@${d.post.account.acct}・${ago(d.post.created_at)}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Words("@${d.post.account.acct}・${ago(d.post.created_at)}", lang = "en", role = { bodyMedium }, color = Muted, maxLines = 1)
                         }
                     }
                     if (d.versions.size > 1) Languages(d.versions, lang) { lang = it }
@@ -246,7 +246,7 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
                     Column(Modifier.padding(horizontal = 16.dp).offset(y = (-20).dp)) {
                         EmojiText(account.name, account.emojis, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                         FlowRow(verticalArrangement = Arrangement.Center) {
-                            Text("@${account.acct}", color = Muted, fontSize = 14.sp)
+                            Handle(account.acct)
                             if (rel?.followed_by == true) Text("　フォローされています", color = Muted, fontSize = 12.sp)
                             if (account.locked) Icon(Icons.Outlined.Lock, null, tint = Muted, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
@@ -255,10 +255,10 @@ fun ProfileScreen(vm: AppViewModel, start: Account, openUrl: (String) -> Unit) {
                         account.fields.filter { it.name.isNotBlank() }.forEach { f ->
                             // large text: the label goes above its value instead of in a narrow column beside it
                             if (big) Column(Modifier.padding(top = 6.dp)) {
-                                Text(f.name, color = Muted, fontSize = 13.sp)
+                                Words(f.name, color = Muted, fontSize = 13.sp)
                                 RichBody(f.value, account.emojis, onLink)
                             } else Row(Modifier.padding(top = 6.dp)) {
-                                Text(f.name, color = Muted, fontSize = 13.sp, modifier = Modifier.width(88.dp))
+                                Words(f.name, Modifier.width(88.dp), color = Muted, fontSize = 13.sp)
                                 Box(Modifier.weight(1f)) { RichBody(f.value, account.emojis, onLink) }
                             }
                         }
@@ -321,7 +321,7 @@ fun AccountRow(a: Account, click: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column {
             EmojiText(a.name, a.emojis, fontWeight = FontWeight.Bold)
-            Text("@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Handle(a.acct)
         }
     }
     Hairline()
@@ -338,7 +338,7 @@ fun SettingsScreen(vm: AppViewModel, openUrl: (String) -> Unit, askNotify: () ->
         vm.me?.let { me ->
             Row(Modifier.fillMaxWidth().clickable { vm.openProfile(me) }.padding(Space.s4), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(me.avatar, 48); Spacer(Modifier.width(Space.s3))
-                Column { EmojiText(me.name, me.emojis, fontWeight = FontWeight.Bold); Text("@${me.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium) }
+                Column { EmojiText(me.name, me.emojis, fontWeight = FontWeight.Bold); Handle(me.acct) }
             }
             Hairline()
         }
@@ -446,7 +446,7 @@ fun MutedScreen(vm: AppViewModel) {
                 Spacer(Modifier.width(Space.s3))
                 Column(Modifier.weight(1f)) {
                     EmojiText(a.name, a.emojis, fontWeight = FontWeight.Bold)
-                    Text("@${a.acct}", color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Handle(a.acct)
                 }
                 QuietButton("解く", {
                     val f = feeds[tab]
