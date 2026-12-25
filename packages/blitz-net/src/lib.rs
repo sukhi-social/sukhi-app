@@ -18,7 +18,10 @@ use http_cache_reqwest::{
     CACacheManager, Cache, CacheMode, CacheOptions, HttpCache, HttpCacheOptions,
 };
 
-const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:60.0) Gecko/20100101 Firefox/81.0";
+// The trailing `SukhiShell/1` tells sukhi.social the request comes from the app, so the server can
+// show the app's own bottom bar and start page. Ordinary browsers never send it.
+const USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64; rv:60.0) Gecko/20100101 Firefox/81.0 SukhiShell/1";
 
 /// Matches real browsers' per-origin cap of 6.
 const PER_HOST_MAX_CONCURRENT: usize = 6;
@@ -37,6 +40,11 @@ type RequestBuilder = reqwest::RequestBuilder;
 
 #[cfg(feature = "cache")]
 fn get_cache_path() -> std::path::PathBuf {
+    // The embedding app can name the directory (the Android shell has no HOME or XDG dirs, so
+    // the default below would find nothing there).
+    if let Some(dir) = std::env::var_os("BLITZ_HTTP_CACHE_DIR").filter(|d| !d.is_empty()) {
+        return std::path::PathBuf::from(dir);
+    }
     // iOS apps are sandboxed with a per-app Caches directory, and the sandbox
     // only permits paths that case-match its canonical layout, so the
     // ProjectDirs convention (a mixed-case bundle-id directory) cannot be
@@ -50,9 +58,9 @@ fn get_cache_path() -> std::path::PathBuf {
     let path = {
         use directories::ProjectDirs;
         ProjectDirs::from("com", "DioxusLabs", "Blitz")
-            .expect("Failed to find cache directory")
-            .cache_dir()
-            .to_owned()
+            .map(|dirs| dirs.cache_dir().to_owned())
+            // No home directory (a bare container, say): keep the cache, just somewhere temporary.
+            .unwrap_or_else(|| std::env::temp_dir().join("blitz-http-cache"))
     };
     #[cfg(feature = "tracing")]
     tracing::info!(path = ?path.display(), "Using cache dir");
@@ -75,6 +83,14 @@ where
     tokio::spawn(fut);
 }
 
+/// The cookie jar every page request uses. Shared so an embedding app (the sukhi shell) can put a
+/// session cookie in after a native login.
+#[cfg(feature = "cookies")]
+pub fn cookie_jar() -> Arc<reqwest::cookie::Jar> {
+    static JAR: std::sync::OnceLock<Arc<reqwest::cookie::Jar>> = std::sync::OnceLock::new();
+    JAR.get_or_init(|| Arc::new(reqwest::cookie::Jar::default())).clone()
+}
+
 pub struct Provider {
     client: Client,
     waker: Arc<dyn NetWaker>,
@@ -86,7 +102,7 @@ impl Provider {
     pub fn new(waker: Option<Arc<dyn NetWaker>>) -> Self {
         let builder = reqwest::Client::builder();
         #[cfg(feature = "cookies")]
-        let builder = builder.cookie_store(true);
+        let builder = builder.cookie_provider(cookie_jar());
         let client = builder.build().unwrap();
 
         #[cfg(feature = "cache")]

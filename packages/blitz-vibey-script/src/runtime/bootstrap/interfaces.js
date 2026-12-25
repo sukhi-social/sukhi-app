@@ -40,7 +40,8 @@
         "HTMLButtonElement", "HTMLAnchorElement", "HTMLIFrameElement",
         "HTMLImageElement", "SVGElement",
         "Event", "CustomEvent", "UIEvent", "MouseEvent", "PointerEvent",
-        "KeyboardEvent", "InputEvent", "FocusEvent",
+        "KeyboardEvent", "InputEvent", "CompositionEvent", "FocusEvent", "SubmitEvent",
+        "AnimationEvent", "TransitionEvent", "ClipboardEvent", "DataTransfer",
     ]) {
         if (typeof globalThis[name] === "undefined") {
             globalThis[name] = makeInterface(name, {});
@@ -80,6 +81,18 @@
                         if (!shouldHave && has) list.splice(list.indexOf(name), 1);
                         write(list);
                         return shouldHave;
+                    },
+                    replace(token, newToken) {
+                        token = String(token);
+                        newToken = String(newToken);
+                        const list = classes();
+                        if (!list.includes(token)) return false;
+                        const first = list.findIndex((name) => name === token || name === newToken);
+                        write(list.flatMap((name, index) => {
+                            if (index === first) return [newToken];
+                            return name === token || name === newToken ? [] : [name];
+                        }));
+                        return true;
                     },
                     contains(name) {
                         return classes().includes(String(name));

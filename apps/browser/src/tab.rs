@@ -84,11 +84,10 @@ impl<Lens> Store<Tab, Lens> {
 
 pub fn open_tab(
     mut tabs: Store<Vec<Tab>>,
-    url: Url,
+    initial_request: Request,
     net_provider: Arc<StdNetProvider>,
 ) -> Store<Tab, impl Writable<Target = Tab> + Copy> {
     let id = next_tab_id();
-    let initial_request = Request::get(url);
     let history: SyncStore<History> = Store::new_maybe_sync(History::new(initial_request));
 
     tabs.push(Tab {
@@ -127,6 +126,20 @@ pub fn active_tab(tabs: Store<Vec<Tab>>, active_id: TabId) -> Store<Tab> {
 // a render can't sample a half-applied state where the new document is showing
 // under the previous page's icon; the favicon is refilled asynchronously by
 // the spawned probe.
+/// The page mounted under `handle` is attached and has no stylesheets still loading.
+fn page_ready(handle: &NodeHandle) -> bool {
+    let Some(doc) = handle.try_doc() else {
+        return false;
+    };
+    let Some(node) = doc.get_node(handle.node_id()) else {
+        return false;
+    };
+    let Some(sub) = node.element_data().and_then(|el| el.sub_doc_data()) else {
+        return false;
+    };
+    !sub.inner().has_pending_critical_resources()
+}
+
 fn commit_loaded_document<Lens>(
     tab: Store<Tab, Lens>,
     history: HistoryService,
@@ -210,10 +223,62 @@ pub fn TabWebView(tabs: Store<Vec<Tab>>, tab_id: TabId, active_tab_id: Signal<Ta
 
     let history = use_context::<HistoryService>();
 
+    // Page change: the new page is already loaded when it is swapped in, so keep the
+    // previous page's view on top for a moment and fade it out (cross-fade).
+    let mut generation = use_signal(|| 0u64);
+    let mut leaving = use_signal(|| None::<(u64, SubDocumentAttr)>);
+    let mut fade = use_signal(|| 1.0f32);
+
     use_effect(move || {
         if loaded_document.read().is_some() {
             if let Some(loaded) = loaded_document.write_unchecked().take().flatten() {
+                let old = tab.document().cloned();
                 commit_loaded_document(tab, history.clone(), loaded);
+                if let Some(old) = old {
+                    let old_gen = *generation.peek();
+                    let now_gen = old_gen + 1;
+                    generation.set(now_gen);
+                    leaving.set(Some((old_gen, old)));
+                    fade.set(1.0);
+                    let old_node = tab.node_handle().read().as_ref().map(|h| h.node_id());
+                    spawn(async move {
+                        // Keep the previous page fully on top until the new page's
+                        // stylesheets are in (cap ~1.5 s), so unstyled content never shows.
+                        for _ in 0..90 {
+                            tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+                            if *generation.peek() != now_gen {
+                                return;
+                            }
+                            let ready = tab
+                                .node_handle()
+                                .read()
+                                .as_ref()
+                                .is_some_and(|h| Some(h.node_id()) != old_node && page_ready(h));
+                            if ready {
+                                break;
+                            }
+                        }
+                        // let the first styled frame be painted before revealing
+                        tokio::time::sleep(std::time::Duration::from_millis(48)).await;
+                        // Ease-out over ~220 ms: moves fast at first (when attention is
+                        // high, so it feels prompt) and settles softly. Timed by the clock,
+                        // not by step count, so slow frames don't stretch it.
+                        const FADE_MS: f32 = 220.0;
+                        let start = std::time::Instant::now();
+                        loop {
+                            tokio::time::sleep(std::time::Duration::from_millis(16)).await;
+                            if *generation.peek() != now_gen {
+                                return; // a newer page change took over
+                            }
+                            let t = (start.elapsed().as_secs_f32() * 1000.0 / FADE_MS).min(1.0);
+                            fade.set((1.0 - t).powi(3));
+                            if t >= 1.0 {
+                                break;
+                            }
+                        }
+                        leaving.set(None);
+                    });
+                }
             }
         }
     });
@@ -233,6 +298,11 @@ pub fn TabWebView(tabs: Store<Vec<Tab>>, tab_id: TabId, active_tab_id: Signal<Ta
         "display: none"
     };
 
+    let mut layers = vec![(generation(), false)];
+    if let Some((g, _)) = leaving() {
+        layers.push((g, true));
+    }
+
     let on_navigate = use_callback(move |req: Request| {
         tab.navigate(req);
     });
@@ -246,15 +316,23 @@ pub fn TabWebView(tabs: Store<Vec<Tab>>, tab_id: TabId, active_tab_id: Signal<Ta
                 AboutPageView { page, on_navigate }
             }
         } else {
-            web-view {
-                key: "{id}",
-                class: "tab-content",
-                style: visibility,
-                "__webview_document": document,
-                onmounted: move |evt: Event<MountedData>| {
-                    let node_handle = evt.downcast::<NodeHandle>().unwrap();
-                    node_handle_lens.set(Some(node_handle.clone()));
-                },
+            div {
+                class: "tab-stack",
+                style: if id == active_tab_id() { "display: flex" } else { "display: none" },
+                // One keyed list, so the leaving page's element is kept (its document can
+                // only be attached once) and just moves behind/in front as the new one mounts.
+                for (g, is_old) in layers {
+                    web-view {
+                        key: "{id}-{g}",
+                        class: if is_old { "tab-content tab-leaving" } else { "tab-content" },
+                        style: if is_old { format!("opacity: {}", fade()) } else { String::new() },
+                        "__webview_document": if is_old { leaving().map(|(_, d)| d) } else { document.clone() },
+                        onmounted: move |evt: Event<MountedData>| {
+                            let node_handle = evt.downcast::<NodeHandle>().unwrap();
+                            node_handle_lens.set(Some(node_handle.clone()));
+                        },
+                    }
+                }
             }
         }
     )
@@ -294,9 +372,77 @@ pub fn Favicon(url: Option<Url>, class: &'static str) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use dioxus_core::Properties;
+    use blitz_traits::navigation::{NavigationOptions, NavigationProvider, NavigationTarget};
+    use blitz_traits::net::{Body, Bytes, Method};
+    use dioxus_vdom::Properties;
+    use tokio::sync::mpsc::{self, error::TryRecvError};
 
     use super::*;
+    use crate::history::{BrowserNavProvider, NewTabRequests};
+
+    #[test]
+    fn navigation_targets_route_requests_to_the_correct_tab() {
+        fn app() -> Element {
+            let tabs = use_store(Vec::new);
+            let net_provider = Arc::new(StdNetProvider::new(None));
+            let initial_url = Url::parse("https://example.com/start").unwrap();
+            let tab = open_tab(
+                tabs,
+                Request::get(initial_url.clone()),
+                net_provider.clone(),
+            );
+            let history = tab.nav_history();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            let provider = BrowserNavProvider {
+                history,
+                new_tab_requests: NewTabRequests(tx),
+            };
+
+            let url = Url::parse("https://example.com/submit").unwrap();
+            let body = Bytes::from_static(b"hello");
+            provider.navigate_to(
+                NavigationOptions::new(url.clone(), Some("text/plain".into()), 0)
+                    .with_method(Method::POST)
+                    .with_document_resource(Body::Bytes(body.clone()))
+                    .with_target(NavigationTarget::Blank),
+            );
+
+            assert_eq!(history.current_url().read().url, initial_url);
+            let new_tab = open_tab(tabs, rx.try_recv().unwrap(), net_provider);
+            let new_history = new_tab.nav_history();
+            let request = new_history.current_url().read().clone();
+            assert_eq!(request.url, url);
+            assert_eq!(request.method, Method::POST);
+            assert_eq!(request.content_type.as_deref(), Some("text/plain"));
+            assert!(matches!(request.body, Body::Bytes(bytes) if bytes == body));
+            assert!(!new_history.has_back());
+
+            for (target, path) in [
+                (NavigationTarget::Self_, "self"),
+                (NavigationTarget::Parent, "parent"),
+                (NavigationTarget::Top, "top"),
+            ] {
+                let url = initial_url.join(path).unwrap();
+                provider
+                    .navigate_to(NavigationOptions::new(url.clone(), None, 0).with_target(target));
+                assert_eq!(history.current_url().read().url, url);
+                assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+            }
+
+            drop(rx);
+            provider.navigate_to(
+                NavigationOptions::new(initial_url.clone(), None, 0)
+                    .with_target(NavigationTarget::Blank),
+            );
+            assert_eq!(
+                history.current_url().read().url,
+                initial_url.join("top").unwrap()
+            );
+            VNode::empty()
+        }
+
+        VirtualDom::new(app).rebuild_in_place();
+    }
 
     #[test]
     fn tab_lens_survives_webview_props_replacement() {

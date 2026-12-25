@@ -3,8 +3,13 @@ android_main_activity = "MainActivity.kt"
 
 [bundle]
 publisher = "DioxusLabs"
-identifier = "com.dioxuslabs.blitz"
+identifier = "social.sukhi.shell"
 icon = ["./assets/blitz-logo.png", "./assets/blitz-logo.ico"]
 
 [bundle.windows]
 webview_install_mode = "Skip"
+
+# sukhi shell probe: custom scheme for testing the return path.
+# Production uses verified App Links (https://sukhi.social/_app/callback).
+[deep_links]
+schemes = ["social.sukhi.shell"]

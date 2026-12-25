@@ -1,4 +1,4 @@
-use anyrender::{AntiAliasing, PaintScene};
+use anyrender::{AntiAliasing, GlyphPixelSnap, PaintScene};
 use blitz_dom::CopyStyleGetters;
 use blitz_dom::{BaseDocument, NodeId, node::TextBrush};
 use kurbo::{Affine, Rect};
@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use crate::color::{Color, ToColorColor as _};
 use crate::text_decorations::{
-    DecorationRunGeometry, DecorationStackEntry, LineDecoration, ResolvedTextShadow,
-    WinAscentCache, draw_line_text_shadows, flush_line_decorations, resolve_decoration_entry,
+    DecorationRunGeometry, DecorationStackEntry, LineDecoration, ResolvedDecoration,
+    ResolvedTextShadow, WinAscentCache, draw_line_text_shadows, flush_line_decorations,
+    resolve_decoration_entry,
 };
 use crate::{FONT_EMBOLDEN_ENABLED, SELECTION_COLOR};
 
@@ -96,6 +97,7 @@ pub(crate) struct DrawTextContext {
 pub(crate) struct TextPaintOptions {
     pub scale: f64,
     pub brush_override: Option<Color>,
+    pub hint: bool,
 }
 
 pub(crate) fn stroke_text<'a>(
@@ -110,6 +112,7 @@ pub(crate) fn stroke_text<'a>(
     let TextPaintOptions {
         scale,
         brush_override,
+        hint,
     } = options;
     let DrawTextContext {
         stack,
@@ -138,6 +141,8 @@ pub(crate) fn stroke_text<'a>(
         deco_boxes.clear();
         run_records.clear();
         let mut line_has_shadows = false;
+        // The underline of the text an input method is composing on this line, spanning its runs.
+        let mut composing: Option<LineDecoration> = None;
 
         // Pass 1: resolve styles for every glyph run on the line (recording the values
         // needed to paint it) and accumulate decorations. Painting is deferred so text
@@ -244,6 +249,21 @@ pub(crate) fn stroke_text<'a>(
                     acc.own = Some(geometry.clone());
                 }
             }
+
+            // A text input's editor underlines the text an input method is composing.
+            if style.underline.is_some() {
+                let acc = composing.get_or_insert_with(|| LineDecoration {
+                    node_id: run_node_id,
+                    deco: ResolvedDecoration::composition_underline(fill_color),
+                    min_x: f64::INFINITY,
+                    max_x: f64::NEG_INFINITY,
+                    own: None,
+                    first: None,
+                });
+                acc.min_x = acc.min_x.min(run_x0);
+                acc.max_x = acc.max_x.max(run_x1);
+                acc.first.get_or_insert(geometry);
+            }
         }
 
         // Pass 2: text shadows, beneath all of the line's text and decorations.
@@ -262,7 +282,7 @@ pub(crate) fn stroke_text<'a>(
 
         // Pass 3: the glyphs themselves.
         for (glyph_run, record) in glyph_runs(&line).zip(run_records.iter()) {
-            draw_glyph_run(scene, &glyph_run, record.fill_color, transform);
+            draw_glyph_run(scene, &glyph_run, record.fill_color, transform, hint);
         }
 
         // Pass 4: decorations, on top of the glyphs.
@@ -276,6 +296,18 @@ pub(crate) fn stroke_text<'a>(
             line.metrics().baseline,
             None,
         );
+        if let Some(composing) = composing {
+            flush_line_decorations(
+                scene,
+                transform,
+                options,
+                std::slice::from_ref(&composing),
+                win_ascent_ratios,
+                inline_root_id,
+                line.metrics().baseline,
+                None,
+            );
+        }
     }
 }
 
@@ -295,6 +327,7 @@ pub(crate) fn draw_glyph_run(
     glyph_run: &GlyphRun<'_, TextBrush>,
     color: Color,
     transform: Affine,
+    hint: bool,
 ) {
     let run = glyph_run.run();
     let font_size = run.font_size();
@@ -306,7 +339,7 @@ pub(crate) fn draw_glyph_run(
     let glyph_xform = run
         .synthesis()
         .skew()
-        .map(|angle| Affine::skew(angle.to_radians().tan() as f64, 0.0));
+        .map(|angle| Affine::skew(-angle.to_radians().tan() as f64, 0.0));
 
     let embolden = if FONT_EMBOLDEN_ENABLED {
         font_embolden(font_size as f64, color, transform)
@@ -314,11 +347,19 @@ pub(crate) fn draw_glyph_run(
         kurbo::Vec2::default()
     };
 
+    let pixel_snap = if !hint {
+        GlyphPixelSnap::None
+    } else if FONT_EMBOLDEN_ENABLED {
+        GlyphPixelSnap::Baseline
+    } else {
+        GlyphPixelSnap::Hinted
+    };
+
     let normalized_coords: &[i16] = bytemuck::cast_slice(run.normalized_coords());
     scene.draw_glyphs(
         run.font(),
         font_size,
-        !FONT_EMBOLDEN_ENABLED,
+        pixel_snap,
         normalized_coords,
         embolden,
         Fill::NonZero,
